@@ -1,5 +1,151 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+# BlinkPi Bird · Fieldnotes
 
-# BlinkPi-Bird
+A standalone extension of BlinkPi for Raspberry Pi 4: built-in USB capture, a feeder journal, clip playback, local species identification, a species collection, corrections, and optional Blink live view. The actual BlinkPi capture source is included in this project. You install and open one application; no separate BlinkPi server or address is needed.
 
-Created in [T3 Code](https://t3.codes).
+Source: [andrewnickell/blinkpi-bird](https://github.com/andrewnickell/blinkpi-bird).
+
+## Explore without a camera
+
+Choose **Try demo mode** in the empty journal, or **Enter demo mode** under Settings. You can also start with `blinkpi-bird serve --demo`.
+
+Demo mode includes six example visits, three species, illustrations, short playable sample videos, corrections, a species collection, and simulated feeder playback. Everything is explicitly labelled as a demo. The bird artwork is original; example species scores are not inference results. FFmpeg generates the small videos locally once; images still work if FFmpeg is unavailable.
+
+The demo has a separate database and media under `data/demo`. It never writes sample sightings into your real journal, opens a Blink session, or runs the bird model. USB collection and real clip processing pause while demo mode is enabled. **Exit demo** returns to your real journal; **Reset demo journal** only resets the practice data. Demo mode applies to the whole app, including other browsers connected to it.
+
+## Git updates, with approval
+
+The app checks its own Git `origin` branch every six hours when **Automatically check Git for updates** is enabled. **Check for updates** runs a check immediately. Checks fetch repository metadata; they never merge or install code.
+
+When an update is available, review the commit list and choose **Install update & restart**. **Not now** leaves your checkout unchanged. Approval is tied to the exact reviewed commit. Installation refuses dirty worktrees, diverged/local history, a changed target, active live view, or active clip processing. It never force-pulls over edits.
+
+Start with `blinkpi-bird serve` to enable supervised updates. On approval the app shuts down, backs up its journal database and settings under `data/updates/backups`, fast-forwards to the approved commit, installs Python dependencies for the features already present, checks imports/dependencies, and restarts. If installation fails after the code changes, it attempts to restore the previous code and dependencies. The saved result appears in Settings. Database/schema changes are not automatically rolled back; the backup is available for manual recovery.
+
+Git must be installed, `origin` must be configured, and the checked-out branch must exist on the remote. A regular clone of this public repository needs no sign-in to fetch updates. Checks are optional; installation always needs approval. Updates track this app’s own repository, not upstream BlinkPi, so your added features are preserved. Changes to the installed root USB helper or system services require rerunning `bash scripts/install-pi.sh --capture`; the web updater never silently changes host configuration.
+
+## Components tied together
+
+| Component | Job | Integration |
+| --- | --- | --- |
+| [BlinkPi](https://github.com/OVR92/BlinkPi) | Capture USB motion clips from Sync Module 2 | Included `blink_usb_bridge` source runs in the app; journal destination archives and queues clips directly |
+| [Coral MobileNet V2 iNaturalist Birds](https://github.com/google-coral/test_data) | Quantized CPU classification; 964 birds plus background | Uncompiled uint8 TFLite model, 224×224; no accelerator needed |
+| [LiteRT](https://github.com/google-ai-edge/LiteRT) | Run the model on ARM64 | Python CPU interpreter with two threads |
+| [blinkpy](https://github.com/fronzbot/blinkpy) | Optional Blink sign-in and live sessions | Version 0.26.0 `liveview()` / `iter_mpegts()` |
+| [FFmpeg](https://ffmpeg.org/) | Clip frames and live video decoding | Local subprocesses with timeouts |
+| FastAPI + SQLite + HTML/CSS/JS | Dashboard, archive, durable processing queue | One Python server |
+
+**Local AI does not make Blink offline.** Capture and live view still require Blink’s services. Archived clips and classification remain local. Live view is an experimental hardware integration, not a continuous RTSP feed.
+
+## Install on Pi 4
+
+Use **Raspberry Pi OS 64-bit**, with a supported Python version. Bookworm/Python 3.11 is the initial target; newer ARM64 Python releases may also work. Keep the Pi indoors with cooling and suitable power.
+
+From this checkout on the Pi:
+
+```bash
+git clone https://github.com/andrewnickell/blinkpi-bird.git
+cd blinkpi-bird
+bash scripts/install-pi.sh --capture
+sudo reboot
+```
+
+Open `http://<pi-address>:8088` on your phone or computer after reboot. The integrated installer installs the app, FFmpeg, LiteRT, verified model assets, USB gadget configuration, boot services, a 4 GB sparse USB image, and nightly USB-buffer maintenance. It backs up changed boot files, preserves existing images, and enables automatic collection. It currently targets Pi 4 Model B and Pi Zero 2 W. Use a checkout path without spaces.
+
+The Pi 4 uses its USB-C gadget port, not its USB-A host ports. Provide adequate separate Pi power with a suitable gadget/power arrangement; do not rely on the Sync Module to power a Pi 4. Connect the gadget port to **Sync Module 2 with USB**, then open the Blink app and format its new local USB storage. BlinkPi requires a compatible camera and no active Blink subscription/trial for near-real-time local capture. Sync Module Core and SD-only modules cannot use this approach.
+
+USB gadget enumeration, Pi 4 cabling, camera behavior, and Pi inference speed still need physical validation. If LiteRT has no matching wheel, check `uname -m` is `aarch64` and use a supported Python.
+
+To install the dashboard/classifier without changing USB or boot configuration, omit `--capture`, then start `.venv/bin/blinkpi-bird serve --host 0.0.0.0` manually. Manual imports work on other computers too.
+
+1. Choose **Import a clip** to add a feeder MP4. Processing starts automatically.
+2. Open the visit to play it, inspect predictions, and correct the species.
+3. In **Settings & connection**, name the garden and adjust confidence/crop settings.
+4. Set a crop around the perch using normalized `[left, top, right, bottom]` coordinates. `[0, 0, 1, 1]` uses the entire frame.
+5. Choose **Classify clips again** after changing the crop or model. Manual names are preserved.
+
+The pipeline samples four frames and averages their model scores. This version uses a fixed crop, not an automatic bird bounding-box detector. The model can confidently make mistakes; scores are not calibrated probabilities. One clip counts as one visit, even if multiple birds appear. Background predictions do not enter the species collection.
+
+## Built-in BlinkPi capture
+
+The source fork in `blink_usb_bridge/` retains BlinkPi’s USB filesystem parser, read-only sync engine, clip validation, and per-destination retry state. It sends each complete clip directly to `bird.capture.JournalDestination`. Archiving and the SQLite queue commit before that clip is marked synced. There is no HTTP hop or second viewer.
+
+In **Settings & connection**, the built-in capture card shows installation, collection, errors, and the last successful scan. Enable/pause automatic collection, change its interval, or request a scan with **Check for new clips**. Pausing collection stops USB imports; it does not disarm the camera.
+
+The app process owns the capture loop and classifier queue. Root-only USB operations run through an installed, root-owned helper accepting fixed actions; the web app is not root. The root helper’s image and mount paths are fixed in `/etc/blinkpi-bird/capture.json`, not chosen by web requests. Image access is serialized across capture and maintenance.
+
+Nightly maintenance temporarily detaches the gadget and removes only source clips older than your retention setting, with an archival receipt and an identical SHA-256-verified copy in `data/clips`. Receipts are published after the archive and journal transaction commit. Unarchived or corrupt copies are preserved. The SM2 filesystem skeleton and your journal archive are kept; no reformatting occurs. A failed unmount prevents reattaching a writable image. Root maintenance does not open the journal’s SQLite database.
+
+If moving from a separate BlinkPi installation, stop its gadget, sync, and wipe services before installing this app’s capture setup. The installer refuses an active older installation to avoid two processes owning USB storage. Existing separate-server addresses from the initial prototype are retired. See [UPSTREAM.md](UPSTREAM.md) for source provenance and local modifications.
+
+Alternatively, copy finished MP4 files into `data/inbox`. Imports wait for unchanged size/mtime across two scans and ffprobe validation. `.partial` files are ignored. Content hashes prevent duplicate visits.
+
+Built-in capture preserves BlinkPi’s exact UTC timestamps and camera names. Inbox imports use file modification time because destination filenames have ambiguous local wall time. Uploads use import time. Dates display in the viewer’s timezone.
+
+## Optional live view
+
+On the Pi, sign in locally:
+
+```bash
+.venv/bin/blinkpi-bird login
+```
+
+The library prompts for Blink credentials and any two-factor code in the terminal. The saved `data/blink-auth.json` contains sensitive account/session information, may contain credentials, is ignored by Git, and is owner-only on Linux. Protect the Pi and backups.
+
+The command lists cameras and selects the first. Restart the app after login; choose another exact camera name in Settings if needed. **Open live view** starts a short cloud session, shared among viewers. It stops after 90 seconds; starts must be at least 60 seconds apart. **Stop watching** ends it sooner. Closing a tab may leave the session running until its limit. No live audio, recording, or automatic reconnection yet.
+
+Actual camera support and latency still need testing. The unofficial Blink API can change. Local classification does not use this cloud connection.
+
+## Start at boot
+
+`scripts/install-pi.sh --capture` configures boot services automatically. They are:
+
+- `blinkpi-bird.service`: the integrated capture, dashboard, and classification app.
+- `blinkpi-bird-gadget.service`: the kernel USB gadget.
+- `blinkpi-bird-cleanup.timer`: verified USB-buffer cleanup at roughly 03:00 local time.
+
+For a dashboard-only installation, edit `deploy/blinkpi-bird.service`, replacing `USER` and paths with your account and checkout, then:
+
+```bash
+sudo cp deploy/blinkpi-bird.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now blinkpi-bird
+journalctl -u blinkpi-bird -f
+```
+
+Use one app process; multiple workers are unsupported. For dashboard-only use, `--home /absolute/path` or `BIRD_HOME` moves the journal/config root. Integrated capture must use the home fixed at host installation; reinstall capture configuration if moving the checkout. Copy models there or set absolute model paths in `config.local.json`.
+
+## Development and verification
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+python -m pip install -e '.[test,live,inference]'
+python scripts/download_model.py
+# Install ffmpeg and ffprobe separately; both must be on PATH.
+blinkpi-bird serve
+```
+
+Open `http://127.0.0.1:8088`. Without model/runtime, clips still import and play, with an explicit model-setup state. Invalid videos retain an error and can be retried. Imports are limited to 200 MB; processing accepts videos up to ten minutes.
+
+```bash
+python -m pytest -q
+node --check bird/static/app.js
+# Optional isolated browser check:
+python -m pip install playwright
+python -m playwright install chromium
+python tests/check_ui.py
+```
+
+Tests cover the actual BlinkPi sync engine against a simulated mounted SM2 filesystem, direct archival/queueing, exact metadata, deduplication, failed-archive retries, capture controls, verified cleanup, service/privilege rendering, real FFmpeg extraction, restart recovery, corrections, and model inference. Browser checks cover the unified dashboard and desktop/mobile layout. Kernel USB mounting and Blink camera/cloud behavior still require hardware validation.
+
+Additional tests use real temporary Git remotes to verify fetch-only checks, exact approval, dirty/diverged-checkout refusal, fast-forward installation, database backups, and rollback on installation failure. Demo tests verify isolation and playback without camera credentials. GitHub Actions runs the integration suite on pushes and pull requests.
+
+## Data and access
+
+Back up `data/clips`, `data/thumbs`, `data/birds.sqlite3`, `data/capture/receipts`, and `config.local.json`. `data/capture/usb.img` is the camera’s temporary USB buffer, not the archive. No journal archive deletion is enabled: monitor disk space. The visitor book shows the newest 200 clips; totals and the species collection include all stored visits.
+
+The server defaults to loopback. `--host 0.0.0.0` exposes it to the LAN. This first version has no user login: use a trusted private network and do not port-forward. Mutation requests require `X-Bird-Client: journal` and browser requests must be same-origin; these are cross-site request protections, not authentication.
+
+See [THIRD_PARTY.md](THIRD_PARTY.md) for model provenance and component licenses.
+
+See [ROADMAP.md](ROADMAP.md) for BirdNET options and the suggested Pi-friendly next steps. Audio recognition is not installed or running in this version.

@@ -1,0 +1,14 @@
+{
+  "name": "The backyard",
+  "demo_mode": false,
+  "auto_update_check": true,
+  "capture_enabled": false,
+  "usb_retention_days": 7,
+  "poll_seconds": 30,
+  "confidence_threshold": 0.65,
+  "crop": [0, 0, 1, 1],
+  "model_path": "models/birds.tflite",
+  "labels_path": "models/labels.txt",
+  "blink_auth_path": "data/blink-auth.json",
+  "live_camera": ""
+}

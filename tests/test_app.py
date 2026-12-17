@@ -1,0 +1,108 @@
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from bird.app import create_app
+from bird.store import Store
+
+HEADERS = {"X-Bird-Client": "journal"}
+
+
+@pytest.fixture
+def app(tmp_path):
+    return create_app(tmp_path, start_worker=False)
+
+
+@pytest.fixture
+def client(app):
+    with TestClient(app) as client:
+        yield client
+
+
+def upload(client, content=b"a video placeholder"):
+    return client.post("/api/import", files={"file": ("feeder.mp4", content, "video/mp4")}, headers=HEADERS)
+
+
+def test_upload_deduplicates_by_content_and_survives_restart(client, app):
+    first = upload(client)
+    assert first.status_code == 200
+    identity = first.json()["id"]
+    assert identity == hashlib.sha256(b"a video placeholder").hexdigest()
+    assert upload(client).json()["id"] == identity
+    assert len(client.get("/api/visits").json()["visits"]) == 1
+    assert client.get(f"/media/{identity}/clip").content == b"a video placeholder"
+    app.state.store.execute("UPDATE visits SET status='processing'")
+    recovered = Store(app.state.store.path)
+    assert recovered.visits()[0]["status"] == "queued"
+
+
+def test_correction_collection_and_retry_preserve_model_result(client, app):
+    identity = upload(client).json()["id"]
+    app.state.store.execute("UPDATE visits SET species='Blue Jay',confidence=.8,status='ready' WHERE id=?", (identity,))
+    assert client.patch(f"/api/visits/{identity}", json={"species": "Northern Cardinal"}, headers=HEADERS).status_code == 200
+    visit = client.get("/api/visits").json()["visits"][0]
+    assert visit["species"] == "Blue Jay"
+    assert visit["display_species"] == "Northern Cardinal"
+    assert client.get("/api/species").json()["species"][0]["name"] == "Northern Cardinal"
+    assert client.post(f"/api/visits/{identity}/retry", headers=HEADERS).json()["queued"]
+    assert app.state.store.visits()[0]["correction"] == "Northern Cardinal"
+    client.patch(f"/api/visits/{identity}", json={"species": None}, headers=HEADERS)
+    assert app.state.store.visits()[0]["display_species"] == "Blue Jay"
+
+
+def test_settings_validation_and_atomic_persistence(client, app):
+    settings = client.get("/api/settings").json()
+    invalid = settings | {"crop": [.8, 0, .2, 1]}
+    assert client.put("/api/settings", json=invalid, headers=HEADERS).status_code == 422
+    assert not app.state.settings.path.exists()
+    assert client.put("/api/settings", json=settings | {"model_path": "/etc/passwd"}, headers=HEADERS).status_code == 422
+    updated = settings | {"name": "Dad's feeder", "capture_enabled": True, "usb_retention_days": 14}
+    assert client.put("/api/settings", json=updated, headers=HEADERS).status_code == 200
+    assert json.loads(app.state.settings.path.read_text())["name"] == "Dad's feeder"
+    assert client.get("/api/status").json()["name"] == "Dad's feeder"
+    assert client.get("/api/status").json()["capture"]["mode"] == "integrated"
+    assert "blinkpi_url" not in client.get("/api/settings").json()
+
+
+def test_reject_cross_origin_and_invalid_media(client):
+    assert client.post("/api/reclassify").status_code == 403
+    assert client.post("/api/reclassify", headers=HEADERS | {"Origin": "https://other.example"}).status_code == 403
+    assert client.get("/media/../../config.local.json/clip").status_code == 404
+    assert client.get("/media/" + "f" * 64 + "/clip").status_code == 404
+    assert client.post("/api/import", files={"file": ("bad.txt", b"x")}, headers=HEADERS).status_code == 422
+    assert upload(client, b"").status_code == 422
+
+
+def test_no_fake_visits_and_live_setup_is_explicit(client):
+    assert client.get("/api/visits").json() == {"visits": []}
+    assert client.get("/api/species").json() == {"species": []}
+    assert client.get("/").status_code == 200
+    assert client.get("/static/app.js").status_code == 200
+    assert client.post("/api/live/start", headers=HEADERS).status_code == 422
+    assert client.get("/api/status").json()["live"]["state"] == "idle"
+
+
+def test_summary_includes_visits_beyond_display_limit(client, app):
+    from bird.pipeline import now
+    for number in range(205):
+        app.state.store.add((f'{number:064x}', 'summary test', 'Feeder', now(), now()))
+    assert len(client.get('/api/visits').json()['visits']) == 200
+    summary = client.get('/api/summary?offset_minutes=0').json()
+    assert summary == {'total': 205, 'today': 205, 'review': 205}
+    assert client.get('/api/summary?offset_minutes=9999').status_code == 422
+
+
+def test_capture_controls_require_installation_and_wake_same_worker(client, app, monkeypatch):
+    assert client.post('/api/capture/sync', headers=HEADERS).status_code == 422
+    settings = client.get('/api/settings').json() | {'capture_enabled': True}
+    assert client.put('/api/settings', json=settings, headers=HEADERS).status_code == 200
+    assert client.post('/api/capture/sync', headers=HEADERS).status_code == 422
+    capture = app.state.pipeline.capture
+    capture.marker.write_text('{}')
+    monkeypatch.setattr(capture, 'platform_supported', lambda: True)
+    app.state.pipeline.wake.clear()
+    assert client.post('/api/capture/sync', headers=HEADERS).json() == {'requested': True}
+    assert app.state.pipeline.wake.is_set()

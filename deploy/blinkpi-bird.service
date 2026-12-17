@@ -1,0 +1,20 @@
+[Unit]
+Description=BlinkPi Bird local birdwatching journal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Replace USER and the two paths with your actual account and checkout path.
+User=USER
+WorkingDirectory=/home/USER/blinkpi-bird
+ExecStart=/home/USER/blinkpi-bird/.venv/bin/blinkpi-bird serve --host 0.0.0.0 --port 8088
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+# Integrated USB capture uses the fixed root-owned helper installed by --capture.
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

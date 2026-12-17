@@ -1,0 +1,38 @@
+{
+  "repository": "https://github.com/OVR92/BlinkPi",
+  "commit": "0e5d5e2f082eeb51470df0165c87ab0b5ad4acf5",
+  "files": {
+    "licenses/BlinkPi-MIT.txt": {
+      "source": "LICENSE",
+      "git_blob": "0781e76cfa3d7502b500e87947de4027fc5598a2"
+    },
+    "blink_usb_bridge/__init__.py": {
+      "source": "src/blink_usb_bridge/__init__.py",
+      "git_blob": "f3a8e73c03bfd1d663cd79bb8c65ee6b73dcfbec"
+    },
+    "blink_usb_bridge/config.py": {
+      "source": "src/blink_usb_bridge/config.py",
+      "git_blob": "af954d2b15ab4faec139441d0cbe4bdb112e2805"
+    },
+    "blink_usb_bridge/destinations.py": {
+      "source": "src/blink_usb_bridge/destinations.py",
+      "git_blob": "796f8dd9543749cb157ea846da394f2cd0896940"
+    },
+    "blink_usb_bridge/prune.py": {
+      "source": "src/blink_usb_bridge/prune.py",
+      "git_blob": "c463a8de91b188229ea87c49ca23e6e0da8b0c9d"
+    },
+    "blink_usb_bridge/sm2.py": {
+      "source": "src/blink_usb_bridge/sm2.py",
+      "git_blob": "549f40c095823358dcde0635423fff136b05ce5a"
+    },
+    "blink_usb_bridge/sync.py": {
+      "source": "src/blink_usb_bridge/sync.py",
+      "git_blob": "780b3bf0e57dace8b9669b9f17b933cc27bd0220"
+    },
+    "blink_usb_bridge/wipe.py": {
+      "source": "src/blink_usb_bridge/wipe.py",
+      "git_blob": "f5aec7927d6d2d74e1268fd1014d4b8b07fce4e4"
+    }
+  }
+}

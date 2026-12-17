@@ -1,0 +1,93 @@
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from bird.classifier import Classifier
+from bird.config import Settings
+from bird.pipeline import Pipeline
+from bird.store import Store
+
+
+@pytest.fixture
+def pipeline(tmp_path):
+    settings = Settings(tmp_path)
+    return Pipeline(settings, Store(settings.data / "birds.sqlite3"))
+
+
+@pytest.fixture
+def video(tmp_path):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("FFmpeg and ffprobe required for video integration checks")
+    path = tmp_path / "test.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=green:s=320x240:r=10", "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)], check=True, timeout=30)
+    return path
+
+
+def test_real_video_extracts_thumbnail_without_model(pipeline, video):
+    identity = pipeline.ingest(video, "test")
+    pipeline.process(pipeline.store.visits()[0])
+    row = pipeline.store.visits()[0]
+    assert row["id"] == identity
+    assert row["status"] == "needs_model"
+    assert row["species"] is None
+    assert row["duration"] == pytest.approx(2)
+    assert row["thumb"] == 1
+    assert Image.open(pipeline.settings.data / "thumbs" / f"{identity}.jpg").width == 960
+
+
+def test_failed_video_remains_retryable(pipeline, tmp_path):
+    path = tmp_path / "bad.mp4"
+    path.write_bytes(b"invalid video")
+    pipeline.ingest(path, "bad")
+    pipeline.process(pipeline.store.visits()[0])
+    row = pipeline.store.visits()[0]
+    assert row["status"] == "error"
+    assert row["error"]
+    assert row["species"] is None
+
+
+def test_inbox_waits_for_stability(pipeline, video):
+    target = pipeline.settings.data / "inbox" / "visit.mp4"
+    shutil.copyfile(video, target)
+    pipeline.scan_inbox()
+    assert pipeline.store.visits() == []
+    pipeline.scan_inbox()
+    pipeline.scan_inbox()
+    assert len(pipeline.store.visits()) == 1
+
+
+def test_actual_downloaded_model_background_is_not_a_species(pipeline, video):
+    model = Path("models/birds.tflite").resolve()
+    labels = Path("models/labels.txt").resolve()
+    if not model.exists() or not Classifier.runtime_available():
+        pytest.skip("Download the model and install LiteRT for the real-inference check")
+    pipeline.settings.save({"model_path": str(model), "labels_path": str(labels)})
+    pipeline.ingest(video, "real model")
+    pipeline.process(pipeline.store.visits()[0])
+    visit = pipeline.store.visits()[0]
+    assert visit["status"] == "no_bird"
+    assert visit["species"] is None
+    assert visit["predictions"][0]["species"] == "background"
+    assert 0 <= visit["confidence"] <= 1
+
+
+@pytest.mark.parametrize("top,score,expected_status,expected_species", [
+    ("Blue Jay", .9, "ready", "Blue Jay"),
+    ("Blue Jay", .4, "ready", None),
+    ("background", .9, "no_bird", None),
+])
+def test_confidence_and_background_gate(pipeline, video, monkeypatch, top, score, expected_status, expected_species):
+    for filename in ("birds.tflite", "labels.txt"):
+        (pipeline.settings.root / filename).touch()
+    pipeline.settings.save({"model_path": "birds.tflite", "labels_path": "labels.txt"})
+    monkeypatch.setattr(pipeline.classifier, "runtime_available", lambda: True)
+    monkeypatch.setattr(pipeline.classifier, "load", lambda *args: None)
+    monkeypatch.setattr(pipeline.classifier, "predict", lambda *args: [{"species": top, "confidence": score}])
+    pipeline.ingest(video, "threshold")
+    pipeline.process(pipeline.store.visits()[0])
+    visit = pipeline.store.visits()[0]
+    assert (visit["status"], visit["species"]) == (expected_status, expected_species)

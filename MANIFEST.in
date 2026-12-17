@@ -1,0 +1,4 @@
+include README.md THIRD_PARTY.md UPSTREAM.md ROADMAP.md config.example.json
+recursive-include licenses *.txt *.json
+recursive-include scripts *.py *.sh
+recursive-include deploy *.service
