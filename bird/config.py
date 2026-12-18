@@ -25,6 +25,8 @@ class Config:
     confidence_threshold: float = 0.65
     crop: list[float] = field(default_factory=lambda: [0, 0, 1, 1])
     camera_profiles: dict = field(default_factory=dict)
+    latitude: float | None = None
+    longitude: float | None = None
     storage_budget_gb: float = 10
     auto_cleanup: bool = False
     model_path: str = "models/birds.tflite"
@@ -48,6 +50,10 @@ class Config:
         if not 0 <= self.confidence_threshold <= 1:
             raise ValueError("Confidence must be between 0 and 1")
         validate_crop(self.crop)
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Enter both coordinates or leave both blank")
+        if self.latitude is not None and not (-90 <= self.latitude <= 90 and -180 <= self.longitude <= 180):
+            raise ValueError("Invalid location coordinates")
         if not isinstance(self.camera_profiles, dict) or len(self.camera_profiles) > 100:
             raise ValueError("Use up to 100 camera profiles")
         for camera, profile in self.camera_profiles.items():

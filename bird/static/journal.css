@@ -147,3 +147,30 @@ body[data-page]:not([data-page=journal]) .page-heading { margin-top:12px; }
   .confidence-key { display:none; }
   .live-window { height:150px; }
 }
+#settings-nav { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 22px; }
+#settings-nav button { border:1px solid var(--line); background:transparent; color:var(--pine); font-size:13px; padding:11px 16px; border-radius:24px; }
+#settings-nav [aria-pressed=true] { background:var(--pine); color:white; }
+#settings-form { max-width:960px; }
+#settings-form fieldset { min-width:0; }
+#settings-form select { font-size:14px; }
+.settings-save { position:sticky; bottom:0; padding:14px 0; background:var(--paper); border-top:1px solid var(--line); }
+body[data-page=settings] #toast { bottom:92px; pointer-events:none; }
+#crop-canvas { display:block; width:100%; max-width:680px; height:auto; cursor:crosshair; touch-action:none; border-radius:9px; }
+.camera-tile { min-width:0; padding:12px; overflow-wrap:anywhere; }
+.camera-tile img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:10px; }
+.camera-tile h2 { margin:14px 0 6px; }
+.camera-tile .dialog-actions { margin:14px 0 0; }
+#camera-summary, #bird-calls { margin-bottom:20px; }
+#bird-profile .dialog-heading { padding:16px 22px; border-bottom:1px solid var(--line); }
+#bird-profile .dialog-body { padding-top:4px; }
+#profile-player { width:100%; margin-top:12px; }
+#bird-profile .visit-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+body[data-page=cameras] .topbar { display:none; }
+@media(max-width:850px) {
+  .settings-save { bottom:calc(69px + env(safe-area-inset-bottom)); }
+  body[data-page=settings] #toast { bottom:calc(155px + env(safe-area-inset-bottom)); }
+  .rail nav { flex-wrap:nowrap; gap:1px; }
+  .nav { min-width:0; padding-inline:1px; }
+  #settings-nav button { padding-inline:12px; font-size:12px; }
+  #bird-profile .visit-grid { grid-template-columns:1fr; }
+}

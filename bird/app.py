@@ -25,6 +25,7 @@ from .audio import AudioQueue
 from .reference import SOURCE_URL, LICENSE_URL
 from .updates import UpdateManager
 from .library import Library
+from .regional import RegionalCheck
 from .backups import BackupManager
 
 
@@ -36,6 +37,8 @@ class CameraProfile(BaseModel):
 
 
 class SettingsUpdate(BaseModel):
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=80)
     capture_enabled: bool = False
@@ -104,6 +107,7 @@ def create_app(root=None, start_worker=True):
     pipeline.demo_audio.model = pipeline.audio.model  # One model instance, one processing worker.
     pipeline.demo_audio.live_busy = lambda: demo.live
     updates = UpdateManager(settings)
+    regional = RegionalCheck(settings)
     libraries = {}
     library_lock = threading.RLock()
     restore_lock = threading.Lock()
@@ -168,6 +172,8 @@ def create_app(root=None, start_worker=True):
         model_ok = settings.resolve(cfg.model_path).exists() and settings.resolve(cfg.labels_path).exists()
         return {"name": cfg.name, "counts": {r["status"]: r["count"] for r in counts},
                 "naming_threshold": cfg.confidence_threshold,
+                "regional_installed": (settings.resolve("models/birdnet-range.tflite").is_file()
+                                       and settings.resolve(cfg.audio_labels_path).is_file()),
                 "model_installed": model_ok, "runtime_available": Classifier.runtime_available(),
                 "ffmpeg_available": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
                 "capture": pipeline.capture.status(), "import_error": pipeline.import_error,
@@ -185,6 +191,7 @@ def create_app(root=None, start_worker=True):
         rows = active_store().rows("""
             SELECT camera, MAX(seen_at) AS last_clip, MAX(imported_at) AS last_import,
                    COUNT(*) AS clips,
+                   SUM(CASE WHEN v.status='error' OR a.status='error' THEN 1 ELSE 0 END) AS errors,
                    SUM(CASE WHEN v.status IN ('queued','processing') THEN 1 ELSE 0 END) AS video_pending,
                    SUM(CASE WHEN a.status IN ('queued','processing') THEN 1 ELSE 0 END) AS audio_pending
             FROM visits v LEFT JOIN audio_jobs a ON a.visit_id=v.id
@@ -198,6 +205,15 @@ def create_app(root=None, start_worker=True):
                                  video_pending=0, audio_pending=0))
             for row in rows:
                 row["role"] = profiles.get(row["camera"], {}).get("role", "")
+        thumbnails = active_store().rows("""
+            SELECT camera,id FROM (
+                SELECT camera,id,ROW_NUMBER() OVER (PARTITION BY camera ORDER BY seen_at DESC,id) AS position
+                FROM visits WHERE thumb=1 AND source != ?
+            ) WHERE position=1
+        """, (REFERENCE_SOURCE,))
+        previews = {row["camera"]: f"/media/{row['id']}/thumb" for row in thumbnails}
+        for row in rows:
+            row["thumbnail"] = previews.get(row["camera"])
         return {"cameras": rows, "capture": pipeline.capture.status(), "demo": settings.config.demo_mode}
 
     @app.get("/api/storage")
@@ -223,7 +239,7 @@ def create_app(root=None, start_worker=True):
     def save_settings(body: SettingsUpdate):
         was_audio_enabled = settings.config.audio_enabled
         values = body.model_dump()
-        for field in ("camera_profiles", "storage_budget_gb", "auto_cleanup"):
+        for field in ("camera_profiles", "storage_budget_gb", "auto_cleanup", "latitude", "longitude"):
             if field not in body.model_fields_set:
                 values.pop(field)
         try:
@@ -340,8 +356,8 @@ def create_app(root=None, start_worker=True):
             raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/species")
-    def species(camera: str = ""):
-        return {'species': library().species('visual', camera)}
+    def species(camera: str = "", source: str = Query(default="visual", pattern="^(visual|audio|all)$")):
+        return {'species': library().species(source, camera)}
 
     @app.get("/api/summary")
     def summary(camera: str = "", offset_minutes: int = Query(default=0, ge=-840, le=840)):
@@ -353,7 +369,15 @@ def create_app(root=None, start_worker=True):
         require_visit(identity)
         rows = active_store().serialize(active_store().rows('SELECT * FROM visits WHERE id=?', (identity,)),
             settings.config.confidence_threshold, settings.config.audio_confidence_threshold)
-        return decorate(rows)[0]
+        visit = decorate(rows)[0]
+        visit["regional"] = regional.check(visit)
+        return visit
+
+    @app.get("/api/bird-profile")
+    def bird_profile(species: str = Query(min_length=1, max_length=240), camera: str = ""):
+        profile = library().profile(species, camera)
+        decorate(profile["highlights"])
+        return profile
 
     @app.post("/api/import")
     def import_clip(file: UploadFile):

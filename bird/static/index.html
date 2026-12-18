@@ -15,6 +15,7 @@
     <p class="eyebrow rail-label">LOCAL BACKYARD VIEWER</p>
     <nav aria-label="Main navigation">
       <button class="nav active" data-page="journal" aria-label="Feeder journal"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M10 9l5 3-5 3z"/></svg><span>Feeder journal</span><small>Journal</small></button>
+      <button class="nav" data-page="cameras" aria-label="Camera dashboard"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13v12H3zM16 10l5-3v10l-5-3z"/></svg><span>Cameras</span><small>Cameras</small></button>
       <button class="nav" data-page="collection" aria-label="Species collection"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19l5-7 3-6a4 4 0 0 1 7 0l3 2-3 1c0 7-5 10-10 9z M10 18v3m4-4v4 M15 6h.1 M8 14l5-3"/></svg><span>Species collection</span><small>Species</small></button>
       <button class="nav" data-page="recap" aria-label="Daily recap"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v16H3z M7 3v5m10-5v5M3 10h18M7 14h2m4 0h2m-8 3h2"/></svg><span>Daily recap</span><small>Recap</small></button>
       <button class="nav" data-page="settings" aria-label="Settings & connection"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h5m4 0h7M4 17h9m4 0h3M9 5h4v4H9zM13 15h4v4h-4z"/></svg><span>Settings & connection</span><small>Settings</small></button>
@@ -47,41 +48,36 @@
         <summary>Filters <span id="active-filter-count" class="count" hidden></span></summary>
         <div class="library-controls" aria-label="Library search filters"><label>Evidence<select id="filter-modality"><option value="all">All clips</option><option value="video">Video / seen</option><option value="audio">Audio / heard</option><option value="both">Seen and heard</option></select></label><label>Bird type<input id="filter-species" list="filter-bird-options" placeholder="Any species"><datalist id="filter-bird-options"></datalist></label><label>Seen from<input id="filter-from" type="date"></label><label>Seen through<input id="filter-to" type="date"></label><label>Sort by<select id="filter-sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="confidence">Highest confidence</option></select></label><label class="checkbox-row favorites-filter"><input id="filter-favorites" type="checkbox"><span>Favorites only</span></label><button id="reset-filters" class="text-button">Clear filters</button></div></details><div class="confidence-key" aria-label="Identification confidence key"><span><i class="confidence-dot" aria-hidden="true"></i>High: 90%+</span><span class="key-likely"><i class="confidence-dot" aria-hidden="true"></i>Likely: above your threshold</span><span class="key-review"><i class="confidence-dot" aria-hidden="true"></i>Needs review</span><span class="key-manual"><i class="confidence-dot" aria-hidden="true"></i>Identified by you</span></div><div id="visits" class="visit-grid" aria-live="polite"><p class="muted">Opening your visitor book…</p></div><div class="library-pagination"><button id="previous-page" class="button secondary">Previous</button><span id="page-info" class="small muted"></span><button id="next-page" class="button secondary">Next</button></div><p id="library-note" class="muted small"></p></section>
     </section>
-    <section id="collection" class="page" hidden><div class="page-heading"><div><p class="eyebrow">ONE VISIT AT A TIME</p><h1>Your backyard, in birds.</h1><p class="intro">A collection that grows with every new discovery.</p></div></div><div id="species-grid" class="species-grid"></div></section>
+    <section id="collection" class="page" hidden><div class="page-heading"><div><p class="eyebrow">ONE VISIT AT A TIME</p><h1>Your backyard, in birds.</h1><p class="intro">A collection that grows with every new discovery.</p></div></div><div class="filters" id="species-filters"><button class="filter active" data-source="visual">Seen</button><button class="filter" data-source="audio">Heard</button></div><div id="species-grid" class="species-grid"></div></section>
     <section id="recap" class="page" hidden><div class="page-heading"><div><p class="eyebrow">A DAY IN YOUR PATCH OF WILD</p><h1>The little things, remembered.</h1><p class="intro">Your birds, best moments, and first discoveries.</p></div><label class="recap-date-label">Day to revisit<input id="recap-date" type="date" aria-label="Recap date"></label></div><div id="recap-overview" class="overview"></div><section class="recap-section"><div class="section-label"><h2>First discoveries</h2></div><div id="recap-discoveries" class="discovery-list"></div></section><section class="recap-section"><div class="section-label"><h2>Moments worth another look</h2></div><div id="recap-highlights" class="visit-grid"></div></section><section class="recap-section"><div class="section-label"><h2>The day’s bird list</h2></div><div id="recap-species" class="recap-species"></div></section></section>
-    <section id="settings" class="page" hidden><div class="page-heading"><div><p class="eyebrow">SETTLE IN</p><h1>A home for your feeder.</h1><p class="intro">Connect your camera, then let the visitors come to you.</p></div></div>
-      <div class="capture-card"><div><p class="eyebrow">BUILT-IN BLINKPI CAPTURE</p><h2 id="capture-title">Your camera, your bird journal.</h2><p id="capture-detail" class="muted">USB capture, clip playback, and identification live together here.</p></div><button id="capture-sync" class="button secondary">Check for new clips</button></div>
-      <div class="settings-tools">
-        <section class="settings-card"><p class="eyebrow">UNTIL THE CAMERA ARRIVES</p><h2>A backyard to explore</h2><p class="muted small">Try a visitor book with sample photographs, playable sample clips, species, and corrections. Your real journal stays separate.</p><div class="dialog-actions"><button id="toggle-demo" class="button secondary">Enter demo mode</button><button id="reset-demo" class="text-button" hidden>Reset demo journal</button></div></section>
-        <section class="settings-card"><p class="eyebrow">KEEP YOUR FEEDER CURRENT</p><h2>Application updates</h2><p id="update-status" class="muted small">Checking update settings…</p><div id="update-commits" class="small"></div><div class="dialog-actions"><button id="check-updates" class="button secondary">Check for updates</button><button id="review-update" class="button primary" hidden>Review & install</button></div><p id="last-install" class="small muted"></p></section>
+    <section id="cameras" class="page" hidden>
+      <div class="page-heading"><h1>Cameras</h1><button type="button" id="discover-dashboard" class="button secondary">Load Blink cameras</button></div>
+      <p id="camera-summary" class="muted"></p>
+      <div class="species-grid" id="camera-grid"></div>
+    </section>
+    <section id="settings" class="page" hidden>
+      <div class="page-heading"><h1>Settings</h1></div>
+      <div id="settings-nav" role="group" aria-label="Settings sections">
+        <button type="button" data-section="cameras">Cameras</button>
+        <button type="button" data-section="identification">Identification</button>
+        <button type="button" data-section="storage">Storage</button>
+        <button type="button" data-section="notifications">Notifications</button>
+        <button type="button" data-section="system">System</button>
       </div>
-      <section class="settings-card">
-        <h2>Clip storage</h2><p id="storage-status" class="small muted"></p>
-        <p class="small muted">Cleanup removes videos while keeping visit details and still frames.</p>
-        <button id="preview-cleanup" class="button secondary">Preview cleanup</button>
-      </section>
-      <section class="settings-card backup-card"><p class="eyebrow">KEEP THE MEMORIES</p><h2>Journal backups</h2><p class="muted small" id="backup-scope">Back up the journal currently open, including names, favorites, and optionally clips.</p><div class="backup-controls"><label class="checkbox-row"><input id="backup-media" type="checkbox" checked><span>Include videos and previews</span></label><button id="create-backup" class="button primary">Create backup</button><label class="button secondary upload-label">Restore a backup<input id="restore-file" type="file" accept=".zip,application/zip" hidden></label></div><p id="backup-status" class="small muted"></p><div id="backup-list"></div><p class="small muted">Restore adds missing visits and media. Existing names are preserved. Camera credentials and the USB buffer are excluded.</p></section>
-      <section class="settings-card"><p class="eyebrow">A NEW VISITOR</p><h2>Discovery notifications</h2><p class="small muted">New species are highlighted in the journal and recap. Browser notifications are optional and work while this dashboard is open; repeated discoveries are grouped.</p><button id="notification-toggle" class="button secondary">Enable browser notifications</button><p id="notification-status" class="small muted"></p></section>
-      <section class="settings-card audio-card"><div><p class="eyebrow">HEARD IN YOUR FEEDER CLIPS</p><h2>A second way to recognize a visitor</h2><p id="audio-status" class="muted small">Clip audio identification is off.</p><p id="audio-resources" class="small muted"></p><p class="small muted">BirdNET runs locally, one three-second window at a time. Video jobs and live view take priority. No microphone or continuous listening.</p><p class="small muted" id="audio-setup" hidden>Download the optional model on the Pi: <code>python scripts/download_audio_model.py</code>, then enable audio below.</p></div><button id="queue-audio" class="button secondary">Analyze existing clips</button></section>
+      <form id="settings-form">
+        <div data-panel="cameras">
+      <div class="capture-card"><div><p class="eyebrow">BUILT-IN BLINKPI CAPTURE</p><h2 id="capture-title">Your camera, your bird journal.</h2><p id="capture-detail" class="muted">USB capture, clip playback, and identification live together here.</p></div><button type="button" id="capture-sync" class="button secondary">Check for new clips</button></div>
       <section class="settings-card" id="capture-health">
         <h2>Capture health</h2><p id="health-status" class="small muted"></p><div id="health-cameras"></div>
       </section>
-      <div class="settings-layout"><form id="settings-form" class="settings-card">
-        <h2>Your patch of wild</h2>
+          <div class="settings-card"><h2>Camera setup</h2>
         <label>Garden name<input name="name" required maxlength="80"></label>
-        <label class="checkbox-row"><input name="auto_update_check" type="checkbox"><span>Automatically check Git for updates<small>Checks every six hours. Installation always needs your approval below the change summary.</small></span></label>
         <label class="checkbox-row"><input name="capture_enabled" type="checkbox"><span>Automatically collect camera clips<small>BlinkPi reads the USB buffer and adds visits directly to this journal. Pausing collection does not disarm the camera.</small></span></label>
         <div class="form-row"><label>Check for clips every (seconds)<input name="poll_seconds" type="number" min="10" max="3600" required></label><label>Keep archived clips on USB (days)<input name="usb_retention_days" type="number" min="1" max="90" required><small>Nightly cleanup only removes clips after verifying a copy in your journal. Your journal archive is kept.</small></label></div>
-        <label>Automatically name clips at this image confidence<input name="confidence_threshold" type="number" min="0" max="1" step="0.05" required><small>Above this score, the bird becomes the clip title. Below it, the clip waits for review. Confident sound detections can supply a title labelled “Heard.”</small></label>
-        <fieldset class="audio-settings"><legend>Birdsong in recorded clips</legend>
-          <label class="checkbox-row"><input name="audio_enabled" type="checkbox"><span>Identify bird sounds in captured clips<small>Audio results stay separate from the bird seen in the image. Work pauses when video needs the Pi.</small></span></label>
-          <div class="form-row"><label>Minimum sound confidence<input name="audio_confidence_threshold" type="number" min="0.1" max="0.99" step="0.05" required></label><label>Analyze up to (seconds per clip)<input name="audio_max_seconds" type="number" min="3" max="120" required></label></div>
-          <details><summary>Audio resource limits</summary><div class="form-row"><label>Defer at CPU usage (%)<input name="audio_max_cpu_percent" type="number" min="20" max="95" required></label><label>Keep memory available (MB)<input name="audio_min_free_mb" type="number" min="128" max="4096" required></label><label>Defer at Pi temperature (°C)<input name="audio_max_temperature" type="number" min="40" max="85" required></label><label>Maximum pending audio clips<input name="audio_queue_limit" type="number" min="1" max="500" required></label></div></details>
-        </fieldset>
         <fieldset class="camera-settings">
           <legend>Blink cameras</legend>
           <label>Default live camera<input name="live_camera" list="blink-camera-options" maxlength="100" placeholder="First available camera"><datalist id="blink-camera-options"></datalist><small>Choose a camera or enter its exact Blink name. Sign in on the Pi with <code>blinkpi-bird login</code>.</small></label>
-          <button id="refresh-settings-cameras" type="button" class="button secondary">Load Blink cameras</button>
+          <button type="button" id="refresh-settings-cameras" class="button secondary">Load Blink cameras</button>
         </fieldset>
         <fieldset class="camera-settings"><legend>Per-camera analysis</legend>
           <p class="small muted">Use the camera name from the visitor book. Sound analysis requires the global audio switch.</p>
@@ -89,29 +85,77 @@
           <label>Role<input id="profile-role" maxlength="60" placeholder="Feeder or wide view"></label>
           <label>Analyze<select id="profile-mode"><option value="inherit">Use global settings</option><option value="both">Image and sound</option><option value="video">Image only</option><option value="audio">Sound only</option><option value="archive">Archive only</option></select></label>
           <label class="checkbox-row"><input type="checkbox" id="profile-custom-crop"><span>Use a custom image crop</span></label>
+          <div id="crop-editor" hidden><p class="small">Drag a box around the perch, then apply the profile.</p>
+            <canvas id="crop-canvas" aria-label="Draw the image crop on the camera preview"></canvas>
+            <button type="button" class="text-button" id="reset-crop">Use full frame</button>
+          </div>
           <div class="crop-fields" id="profile-crop" hidden>
             <label>Left<input id="profile-left" type="number" min="0" max="1" step="any"></label>
             <label>Top<input id="profile-top" type="number" min="0" max="1" step="any"></label>
             <label>Right<input id="profile-right" type="number" min="0" max="1" step="any"></label>
             <label>Bottom<input id="profile-bottom" type="number" min="0" max="1" step="any"></label>
           </div>
-          <div class="dialog-actions"><button id="stage-profile" type="button" class="button secondary">Apply camera profile</button><button id="remove-profile" type="button" class="text-button">Remove profile</button></div>
+          <div class="dialog-actions"><button type="button" id="stage-profile" class="button secondary">Apply camera profile</button><button type="button" id="remove-profile" class="text-button">Remove profile</button></div>
           <div id="profile-list"></div><p id="profile-status" class="small muted" aria-live="polite"></p>
         </fieldset>
+          </div>
+        </div>
+        <div data-panel="identification" hidden>
+          <div class="settings-card"><h2>Bird identification</h2>
+        <label>Automatically name clips at this image confidence<input name="confidence_threshold" type="number" min="0" max="1" step="0.05" required><small>Above this score, the bird becomes the clip title. Below it, the clip waits for review. Confident sound detections can supply a title labelled “Heard.”</small></label>
+        <fieldset class="audio-settings"><legend>Birdsong in recorded clips</legend>
+          <label class="checkbox-row"><input name="audio_enabled" type="checkbox"><span>Identify bird sounds in captured clips<small>Audio results stay separate from the bird seen in the image. Work pauses when video needs the Pi.</small></span></label>
+          <div class="form-row"><label>Minimum sound confidence<input name="audio_confidence_threshold" type="number" min="0.1" max="0.99" step="0.05" required></label><label>Analyze up to (seconds per clip)<input name="audio_max_seconds" type="number" min="3" max="120" required></label></div>
+          <details><summary>Audio resource limits</summary><div class="form-row"><label>Defer at CPU usage (%)<input name="audio_max_cpu_percent" type="number" min="20" max="95" required></label><label>Keep memory available (MB)<input name="audio_min_free_mb" type="number" min="128" max="4096" required></label><label>Defer at Pi temperature (°C)<input name="audio_max_temperature" type="number" min="40" max="85" required></label><label>Maximum pending audio clips<input name="audio_queue_limit" type="number" min="1" max="500" required></label></div></details>
+        </fieldset>
         <fieldset><legend>Where the bird usually sits</legend><p class="muted small">Crop coordinates from 0 to 1, measured from the top left. Start with the whole image; tighten around the perch for better predictions.</p><div class="crop-fields"><label>Left<input name="crop0" type="number" min="0" max="1" step="0.01" required></label><label>Top<input name="crop1" type="number" min="0" max="1" step="0.01" required></label><label>Right<input name="crop2" type="number" min="0" max="1" step="0.01" required></label><label>Bottom<input name="crop3" type="number" min="0" max="1" step="0.01" required></label></div></fieldset>
+          <fieldset class="camera-settings"><legend>Seasonal range check</legend>
+            <p class="small">Enter approximate coordinates to flag unusual species when reviewing a clip. Leave both blank to turn this off. Coordinates stay on this device.</p>
+            <div class="form-row"><label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90"></label>
+            <label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180"></label></div>
+            <small id="range-status"></small>
+          </fieldset></div>
+      <section class="settings-card audio-card"><div><p class="eyebrow">HEARD IN YOUR FEEDER CLIPS</p><h2>A second way to recognize a visitor</h2><p id="audio-status" class="muted small">Clip audio identification is off.</p><p id="audio-resources" class="small muted"></p><p class="small muted">BirdNET runs locally, one three-second window at a time. Video jobs and live view take priority. No microphone or continuous listening.</p><p class="small muted" id="audio-setup" hidden>Download the optional model on the Pi: <code>python scripts/download_audio_model.py</code>, then enable audio below.</p></div><button type="button" id="queue-audio" class="button secondary">Analyze existing clips</button></section>
+        </div>
+        <div data-panel="storage" hidden>
+          <div class="settings-card">
+
         <fieldset class="camera-settings"><legend>Video storage budget</legend>
           <label>Budget (GB)<input name="storage_budget_gb" type="number" min="0.1" max="10000" step="0.1" required></label>
           <label class="checkbox-row"><input name="auto_cleanup" type="checkbox"><span>Automatically remove oldest eligible videos over budget<small>Favorites, pending clips, and videos still on the Blink USB buffer are protected.</small></span></label>
         </fieldset>
-        <button type="submit" class="button primary">Save settings</button><p class="muted small">Changes affect new classifications. Use “Classify clips again” to revisit existing clips. Corrections are preserved.</p>
+          </div>
+      <section class="settings-card">
+        <h2>Clip storage</h2><p id="storage-status" class="small muted"></p>
+        <p class="small muted">Cleanup removes videos while keeping visit details and still frames.</p>
+        <button type="button" id="preview-cleanup" class="button secondary">Preview cleanup</button>
+      </section>
+      <section class="settings-card backup-card"><p class="eyebrow">KEEP THE MEMORIES</p><h2>Journal backups</h2><p class="muted small" id="backup-scope">Back up the journal currently open, including names, favorites, and optionally clips.</p><div class="backup-controls"><label class="checkbox-row"><input id="backup-media" type="checkbox" checked><span>Include videos and previews</span></label><button type="button" id="create-backup" class="button primary">Create backup</button><label class="button secondary upload-label">Restore a backup<input id="restore-file" type="file" accept=".zip,application/zip" hidden></label></div><p id="backup-status" class="small muted"></p><div id="backup-list"></div><p class="small muted">Restore adds missing visits and media. Existing names are preserved. Camera credentials and the USB buffer are excluded.</p></section>
+        </div>
+        <div data-panel="notifications" hidden>
+      <section class="settings-card"><p class="eyebrow">A NEW VISITOR</p><h2>Discovery notifications</h2><p class="small muted">New species are highlighted in the journal and recap. Browser notifications are optional and work while this dashboard is open; repeated discoveries are grouped.</p><button type="button" id="notification-toggle" class="button secondary">Enable browser notifications</button><p id="notification-status" class="small muted"></p></section>
+        </div>
+        <div data-panel="system" hidden>
+          <div class="settings-card">
+        <label class="checkbox-row"><input name="auto_update_check" type="checkbox"><span>Automatically check Git for updates<small>Checks every six hours. Installation always needs your approval below the change summary.</small></span></label>
+          </div>
+        <section class="settings-card"><p class="eyebrow">UNTIL THE CAMERA ARRIVES</p><h2>A backyard to explore</h2><p class="muted small">Try a visitor book with sample photographs, playable sample clips, species, and corrections. Your real journal stays separate.</p><div class="dialog-actions"><button type="button" id="toggle-demo" class="button secondary">Enter demo mode</button><button type="button" id="reset-demo" class="text-button" hidden>Reset demo journal</button></div></section>
+        <section class="settings-card"><p class="eyebrow">KEEP YOUR FEEDER CURRENT</p><h2>Application updates</h2><p id="update-status" class="muted small">Checking update settings…</p><div id="update-commits" class="small"></div><div class="dialog-actions"><button type="button" id="check-updates" class="button secondary">Check for updates</button><button type="button" id="review-update" class="button primary" hidden>Review & install</button></div><p id="last-install" class="small muted"></p></section>
+      <aside><div class="settings-card"><p class="eyebrow">READY TO WATCH?</p><h2>Feeder checklist</h2><ul id="checklist" class="checklist"></ul><p class="muted small" id="sync-detail"></p><button type="button" id="reclassify" class="button secondary">Classify clips again</button></div><div class="settings-card tip"><h3>Bring your own clips</h3><p>Import an MP4, or copy finished videos into the inbox. Each unique clip becomes one visit.</p><code id="inbox-path"></code><p class="small">Capture, watching, and identification. One application, one visitor book.</p></div></aside>
+        </div>
+        <div class="settings-save">
+          <button class="button primary" type="submit">Save settings</button>
+        </div>
       </form>
-      <aside><div class="settings-card"><p class="eyebrow">READY TO WATCH?</p><h2>Feeder checklist</h2><ul id="checklist" class="checklist"></ul><p class="muted small" id="sync-detail"></p><button id="reclassify" class="button secondary">Classify clips again</button></div><div class="settings-card tip"><h3>Bring your own clips</h3><p>Import an MP4, or copy finished videos into the inbox. Each unique clip becomes one visit.</p><code id="inbox-path"></code><p class="small">Capture, watching, and identification. One application, one visitor book.</p></div></aside></div>
     </section>
     <footer>Fieldnotes <span>·</span> A closer look at the everyday wild.</footer>
   </main>
+  <dialog id="bird-profile"><div class="dialog-heading"><h2 id="bird-name"></h2><button class="icon-button" id="close-bird" aria-label="Close profile">&times;</button></div>
+    <div class="dialog-body"><p id="bird-history"></p><p id="bird-fact"></p><div class="visit-grid" id="bird-highlights"></div><div id="bird-calls"></div><button class="button primary" id="bird-visits">View all visits</button></div>
+  </dialog>
   <dialog id="visit-dialog"><div class="dialog-heading"><span class="eyebrow">FROM YOUR VISITOR BOOK</span><button id="close-dialog" class="icon-button" aria-label="Close visit">×</button></div><video id="detail-video" controls playsinline preload="metadata"></video><div class="dialog-body"><p id="detail-time" class="muted small"></p><h2 id="detail-title"></h2><p id="detail-confidence" class="muted"></p><img id="detail-still" alt="Best available still frame from this clip" hidden>
     <p id="pruned-notice" class="small muted" hidden>Video removed to save storage. Saved identification evidence is below.</p>
-    <div id="predictions"></div><div id="quick-review" class="dialog-actions">
+    <p class="notice" id="regional-result" hidden></p><div id="predictions"></div><div id="quick-review" class="dialog-actions">
       <button id="confirm-guess" class="button primary" type="button" hidden>Confirm bird</button>
       <button id="change-guess" class="button secondary" type="button">Change bird</button>
       <button id="mark-no-bird" class="button secondary" type="button">No bird</button>

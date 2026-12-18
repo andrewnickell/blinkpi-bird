@@ -6,6 +6,12 @@ Source: [andrewnickell/blinkpi-bird](https://github.com/andrewnickell/blinkpi-bi
 
 ## Find visits and remember discoveries
 
+Open **Cameras** for the latest saved frame, last clip time, processing status, and live-view control for each camera. In **Settings → Cameras**, select a camera with a saved frame, enable its custom crop, draw around the perch, apply the profile, and save. The next classification uses that crop. Thumbnails favor clear frames supporting the top image prediction.
+
+In **Species collection**, choose Seen or Heard and open a bird to browse its visit history, photos, and matching calls. The sample species also include short field notes with Cornell Lab links.
+
+For optional seasonal checks, run `python scripts/download_audio_model.py` in the app environment, then enter approximate latitude and longitude under **Settings → Identification**. The local BirdNET 2.4 range model checks the leading image guess and audio detections when a clip opens. A range score below 0.03 prompts a closer look. The app uses the recording date, caches the result by location and week, and keeps coordinates out of journal ZIP exports. Clear both coordinates to disable the feature.
+
 The visitor book searches the entire archive, with filters for video, audio, both, bird species, camera, inclusive dates in your browser's local time, favorites, and visits needing review. Sort by newest, oldest, or confidence; results use pages of 60. Video includes camera clips even before identification; audio includes recordings with sound detections and the reference birdsong clip. One visit can match both.
 
 Under **Settings → Per-camera analysis**, use the camera name from the visitor book, set its role, and choose image, sound, both, or archive only. A custom image crop overrides the global crop for that camera. Sound still uses the global audio switch and the shared Pi queue. Apply the camera profile and save settings. Use the existing retry and queue controls to analyze older clips under the new profile. **Capture health** shows the latest clip and the number of pending jobs by camera, plus the last successful USB check.

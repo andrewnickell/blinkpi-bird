@@ -8,8 +8,17 @@ from PIL import Image
 
 from bird.classifier import Classifier
 from bird.config import Settings
-from bird.pipeline import Pipeline
+from bird.pipeline import Pipeline, thumbnail_index
 from bird.store import Store
+
+
+def test_thumbnail_requires_support_and_rewards_clarity():
+    evidence = {"frames": [{"species": "background", "confidence": .99},
+                           {"species": "Blue Jay", "confidence": .91},
+                           {"species": "Blue Jay", "confidence": .89}]}
+    assert thumbnail_index([90, 1, 75], evidence, "Blue Jay") == 2
+    assert thumbnail_index([90, 70, 71], evidence, "Blue Jay") == 1
+    assert thumbnail_index([90, 70, 71], {}, None) == 0
 
 
 @pytest.fixture

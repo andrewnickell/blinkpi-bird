@@ -219,6 +219,28 @@ class Library:
                 collected[key]["last_seen"] = row["seen_at"]
         return sorted(collected.values(), key=lambda item: (-item["visits"], item["name"].casefold(), item["source"]))
 
+    def profile(self, species, camera=""):
+        key = _name_key(species)
+        history = []
+        seen = heard = 0
+        cameras = defaultdict(int)
+        for row in self._camera_rows(camera):
+            sources = {obs["source"] for obs in row["observations"] if _name_key(obs["name"]) == key}
+            if not sources:
+                continue
+            seen += "visual" in sources
+            heard += "audio" in sources
+            cameras[row["camera"]] += 1
+            history.append((row, sources))
+        photos = [row for row, sources in history if "visual" in sources and row["thumb"]]
+        photos.sort(key=lambda row: (row["favorite"], row["score"], row["seen_at"]), reverse=True)
+        calls = [row for row, sources in reversed(history) if "audio" in sources]
+        picks = {row["id"]: row for row in photos[:3] + calls[:3]}
+        return {"seen": seen, "heard": heard, "visits": len(history), "cameras": cameras,
+                "first": history[0][0]["seen_at"] if history else None,
+                "last": history[-1][0]["seen_at"] if history else None,
+                "highlights": self._hydrate(list(picks.values()))}
+
     def query(self, search="", modality="all", species="", camera="", date_from="", date_to="", offset_minutes=0,
               review=False, favorite=False, sort="newest", limit=60, offset=0):
         if modality not in {"all", "audio", "video", "both"}:

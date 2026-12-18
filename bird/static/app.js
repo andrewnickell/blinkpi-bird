@@ -46,7 +46,9 @@ function go(page) {
     element.classList.toggle('active', element.dataset.page === page);
     if (element.dataset.page === page) element.setAttribute('aria-current', 'page'); else element.removeAttribute('aria-current');
   }
+  if (page === 'cameras') loadCaptureHealth().catch(error => toast(error.message));
   if (page === 'settings') {
+    selectSettings('cameras');
     loadCaptureHealth().catch(error => toast(error.message));
     loadStorage().catch(error => toast(error.message));
     $('#settings-form').inert = true;
@@ -159,17 +161,15 @@ function renderLatest() {
   $('#latest-play')?.addEventListener('click', () => openVisit(visit.id));
   $('#empty-import')?.addEventListener('click', () => $('#upload').click());
 }
+let speciesSource = 'visual';
 function renderCollection() {
-  $('#species-grid').innerHTML = state.species.length ? state.species.map(s => {
-    const visit = state.visits.find(v => v.display_species === s.name && v.thumb_url);
-    return `<button class="species-card" data-species="${escape(s.name)}"><img src="${visit?.thumb_url || '/static/branch.svg'}" alt="${escape(common(s.name))}"><h3>${escape(common(s.name))}</h3><p>${escape(s.name)}</p><span class="species-number">${s.visits}</span> <span class="small muted">${s.visits === 1 ? 'visit' : 'visits'}</span><p>First seen ${escape(date(s.first_seen, { month: 'long', day: 'numeric', year: 'numeric' }))}</p></button>`;
+  const collection = speciesSource === 'visual' ? state.species : state.heard || [];
+  $('#species-grid').innerHTML = collection.length ? collection.map(s => {
+    const visit = state.visits.find(v => v.id === s.visit_id);
+    return `<button class="species-card" data-species="${escape(s.name)}"><img src="${visit?.thumb_url || '/static/branch.svg'}" alt="${escape(common(s.name))}"><h3>${escape(common(s.name))}</h3><p>${escape(s.name)}</p><span class="species-number">${s.visits}</span> <span class="small muted">${s.visits === 1 ? 'visit' : 'visits'}</span><p>First ${s.label.toLowerCase()} ${escape(date(s.first_seen, { month: 'long', day: 'numeric', year: 'numeric' }))}</p></button>`;
   }).join('') : '<div class="empty-state"><h3>A collection waiting to take flight.</h3><p>Identified birds appear here as clips are classified. You can name a visitor yourself, too.</p></div>';
   document.querySelectorAll('[data-species]').forEach(button => button.addEventListener('click', () => {
-    $('#filter-species').value = button.dataset.species;
-    $('#advanced-filters').open = true;
-    document.querySelector('[data-filter="all"]').click();
-    go('journal');
-    $('.visits-section').scrollIntoView({ behavior: 'instant' });
+    openProfile(button.dataset.species).catch(error => toast(error.message));
   }));
 }
 function renderStatus() {
@@ -266,7 +266,7 @@ function renderCameraOptions(live) {
 }
 
 $('#live-camera').addEventListener('change', event => { selectedCamera = event.target.value; });
-for (const id of ['refresh-cameras', 'refresh-settings-cameras']) {
+for (const id of ['refresh-cameras', 'refresh-settings-cameras', 'discover-dashboard']) {
   $('#' + id).addEventListener('click', async () => {
     cameraRequest = true;
     renderCameraOptions(state.status.live);
@@ -276,6 +276,7 @@ for (const id of ['refresh-cameras', 'refresh-settings-cameras']) {
         state.status.live.cameras = result.cameras;
         if (!result.cameras.includes(selectedCamera)) selectedCamera = '';
         renderVisits();
+        if (state.page === 'cameras') await loadCaptureHealth();
         if (!result.cameras.length) toast('No cameras found on your Blink account.');
       }
     } catch (error) {
@@ -353,10 +354,19 @@ async function openVisit(id) {
   $('#species-options').innerHTML = [...new Set([...visit.predictions.map(p => p.species), ...state.species.map(s => s.name)])].map(name => `<option value="${escape(name)}"></option>`).join('');
   renderAudioEvidence(visit);
   if (!$('#visit-dialog').open) $('#visit-dialog').showModal();
+  try {
+    const detail = await api(`/api/visits/${id}`);
+    if (state.selected === id) renderDetailIdentification(detail);
+  } catch (error) { toast(error.message); }
 }
 function renderDetailIdentification(visit) {
   state.selectedVisit=visit;
-  const reviewing = needsReview(visit) || !!visit.identification?.disagreement;
+  const unusual = visit.regional?.unusual || [];
+  const message = $('#regional-result');
+  message.hidden = !unusual.length && !visit.regional?.unavailable;
+  message.textContent = visit.regional?.unavailable ? 'Regional model unavailable. Check Identification settings.'
+    : `Unusual here this time of year: ${unusual.map(common).join(', ')}. Check the recording before confirming.`;
+  const reviewing = unusual.length > 0 || needsReview(visit) || !!visit.identification?.disagreement;
   const still = $('#detail-still');
   still.hidden = !visit.thumb_url || (!reviewing && !!visit.clip_url);
   if (visit.thumb_url && still.getAttribute('src') !== visit.thumb_url) still.src = visit.thumb_url;
@@ -447,6 +457,7 @@ function showCameraProfile() {
   $('#profile-crop').hidden = !profile?.crop;
   cropInputs.forEach((input, index) => { input.value = (profile?.crop || [0, 0, 1, 1])[index]; });
   $('#remove-profile').disabled = !profile;
+  updateCropImage();
 }
 
 function renderProfileList() {
@@ -466,7 +477,7 @@ function renderProfileList() {
 }
 
 $('#profile-camera').addEventListener('change', showCameraProfile);
-$('#profile-custom-crop').addEventListener('change', event => { $('#profile-crop').hidden = !event.target.checked; });
+$('#profile-custom-crop').addEventListener('change', event => { $('#profile-crop').hidden = !event.target.checked; updateCropImage(); });
 $('#stage-profile').addEventListener('click', () => {
   const name = $('#profile-camera').value.trim();
   if (!name) { $('#profile-camera').focus(); toast('Enter a camera name first.'); return; }
@@ -493,6 +504,9 @@ $('#remove-profile').addEventListener('click', () => {
 
 async function loadCaptureHealth() {
   const health = await api('/api/capture/health');
+  cameraRows = health.cameras;
+  renderCameraGrid(health);
+  updateCropImage();
   const capture = health.capture;
   let status = health.demo ? 'Sample camera activity' : $('#capture-title').textContent;
   if (!health.demo && capture.last_sync) {
@@ -505,11 +519,9 @@ async function loadCaptureHealth() {
     return `<div class="health-camera"><strong>${escape(camera.camera)}${camera.role ? ` · ${escape(camera.role)}` : ''}</strong>
       <span>${escape(latest)}</span><span>${camera.video_pending} video · ${camera.audio_pending} audio pending</span></div>`;
   }).join('') : '<p class="small muted">Cameras appear here after their first clip arrives.</p>';
-  if (!health.demo) {
-    $('#journal-camera-options').innerHTML = health.cameras.map(camera =>
-      `<option value="${escape(camera.camera)}"></option>`
-    ).join('');
-  }
+  $('#journal-camera-options').innerHTML = health.cameras.map(camera =>
+    `<option value="${escape(camera.camera)}"></option>`
+  ).join('');
 }
 
 const storageSize = bytes => bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
@@ -558,6 +570,9 @@ $('#confirm-cleanup').addEventListener('click', () => action($('#confirm-cleanup
 
 async function loadSettings() {
   const settings = await api('/api/settings');
+  $('#range-status').textContent = state.status?.regional_installed
+    ? 'BirdNET range model installed. Checks run locally when you open clips.'
+    : 'Install the range model on the Pi with python scripts/download_audio_model.py.';
   const form = $('#settings-form');
   for (const [key, value] of Object.entries(settings)) { if (key === 'crop') value.forEach((n, i) => form.elements[`crop${i}`].value = n); else if (['capture_enabled', 'auto_update_check', 'audio_enabled', 'auto_cleanup'].includes(key)) form.elements[key].checked = value; else if (form.elements[key]) form.elements[key].value = value; }
   cameraProfiles = new Map(Object.entries(settings.camera_profiles));
@@ -578,6 +593,7 @@ $('#settings-form').addEventListener('submit', event => {
     values.auto_cleanup = event.target.elements.auto_cleanup.checked;
     values.storage_budget_gb = Number(values.storage_budget_gb);
     values.camera_profiles = Object.fromEntries(cameraProfiles);
+    for (const key of ['latitude', 'longitude']) values[key] = values[key] === '' ? null : Number(values[key]);
     for (const key of ['audio_confidence_threshold', 'audio_max_seconds', 'audio_max_cpu_percent', 'audio_min_free_mb', 'audio_max_temperature', 'audio_queue_limit']) values[key] = Number(values[key]);
     values.usb_retention_days = Number(values.usb_retention_days);
     await api('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
@@ -733,14 +749,15 @@ async function refresh() {
   refreshing = true;
   const revision = scopeRevision;
   try {
-    const [status, visits, species, summary, updates] = await Promise.all([api('/api/status'), api(scoped('/api/visits')), api(scoped('/api/species')), api(scoped(`/api/summary?offset_minutes=${new Date().getTimezoneOffset()}`)), api('/api/updates')]);
+    const [status, visits, species, summary, updates, heard] = await Promise.all([api('/api/status'), api(scoped('/api/visits')), api(scoped('/api/species')), api(scoped(`/api/summary?offset_minutes=${new Date().getTimezoneOffset()}`)), api('/api/updates'), api(scoped('/api/species?source=audio'))]);
     if (revision !== scopeRevision) return;
+    state.heard = heard.species;
     state.status = status; state.visits = visits.visits; state.species = species.species; state.summary = summary; state.updates = updates;
-    const signature = JSON.stringify([state.visits, state.species]);
+    const signature = JSON.stringify([state.visits, state.species, state.heard]);
     if (signature !== state.signature) { state.signature = signature; renderLatest(); renderVisits(); renderCollection(); }
     await Promise.all([loadLibrary(), loadRecap(), loadDiscoveries()]);
     renderStatus();
-    if (state.page === 'settings' && Date.now() - lastHealthRefresh > 10000) {
+    if (['settings','cameras'].includes(state.page) && Date.now() - lastHealthRefresh > 10000) {
       lastHealthRefresh = Date.now();
       loadCaptureHealth().catch(error => { $('#health-status').textContent = error.message; });
     }
@@ -753,6 +770,212 @@ async function refresh() {
     connectionFailed = false;
   } catch (error) { if (!connectionFailed) toast(`Can’t reach your journal. ${error.message}`); connectionFailed = true; } finally { refreshing = false; if (revision !== scopeRevision) refresh(); }
 }
+
+
+function selectSettings(section) {
+  for (const panel of document.querySelectorAll('[data-panel]')) panel.hidden = panel.dataset.panel !== section;
+  for (const button of document.querySelectorAll('[data-section]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.section === section));
+  }
+  $('.settings-save').hidden = section === 'notifications';
+}
+for (const button of document.querySelectorAll('[data-section]')) {
+  button.addEventListener('click', () => selectSettings(button.dataset.section));
+}
+$('#settings-form').addEventListener('invalid', event => {
+  const panel = event.target.closest('[data-panel]');
+  if (panel) selectSettings(panel.dataset.panel);
+}, true);
+
+for (const button of document.querySelectorAll('[data-source]')) {
+  button.addEventListener('click', () => {
+    speciesSource = button.dataset.source;
+    for (const item of document.querySelectorAll('[data-source]')) item.classList.toggle('active', item === button);
+    renderCollection();
+  });
+}
+$('#close-bird').onclick = () => $('#bird-profile').close();
+const fieldNotes = new Map([
+  ['Northern Cardinal', 'Female cardinals sometimes sing while tending their nests.'],
+  ['Blue Jay', 'Look for Blue Jays near oak trees. Acorns are one of their favorite foods.'],
+  ['American Goldfinch', 'Goldfinches often wait until summer to nest, when they can gather soft thistle and milkweed fibers.']
+]);
+async function openProfile(name) {
+  const profile = await api(scoped('/api/bird-profile?' + new URLSearchParams({species: name})));
+  if (!profile.visits) { toast('This species has no visits in the selected view.'); return; }
+  $('#bird-name').textContent = common(name);
+  const day = value => date(value, {month:'short', day:'numeric', year:'numeric'});
+  $('#bird-history').textContent = `${profile.visits} visits from ${day(profile.first)} to ${day(profile.last)}. Seen ${profile.seen} times and heard ${profile.heard} times.`;
+  const [camera, count] = Object.entries(profile.cameras).sort((a,b) => b[1] - a[1])[0];
+  const fact = $('#bird-fact');
+  fact.textContent = `${camera} recorded ${count} of these visits.`;
+  const note = fieldNotes.get(common(name));
+  if (note) {
+    const guide = document.createElement('a');
+    guide.href = 'https://www.allaboutbirds.org/guide/' + common(name).replaceAll(' ', '_');
+    guide.textContent = 'Cornell Lab field guide';
+    guide.target = '_blank';
+    guide.rel = 'noreferrer';
+    fact.append(' ' + note + ' ', guide);
+  }
+  const gallery = $('#bird-highlights');
+  gallery.innerHTML = profile.highlights.filter(v => v.observations.some(o =>
+    o.source === 'visual' && common(o.name).toLowerCase() === common(name).toLowerCase())).map(visitCard).join('');
+  wireVisits(gallery);
+  const calls = $('#bird-calls');
+  calls.replaceChildren();
+  for (const visit of profile.highlights) {
+    const call = visit.audio?.detections.find(d => common(d.species).toLowerCase() === common(name).toLowerCase());
+    if (!call || !visit.clip_url || !visit.observations.some(o => o.source === 'audio' && o.name === call.species)) continue;
+    const button = document.createElement('button');
+    button.className = 'heard-detection';
+    button.textContent = `Play call from ${day(visit.seen_at)} at ${call.start_seconds} seconds`;
+    button.onclick = () => {
+      const audio = $('#profile-player');
+      audio.src = visit.clip_url;
+      audio.currentTime = call.start_seconds;
+      audio.hidden = false;
+      audio.play().catch(error => toast(error.message));
+    };
+    calls.append(button);
+  }
+  const audio = document.createElement('audio');
+  audio.id = 'profile-player';
+  audio.controls = true;
+  audio.hidden = true;
+  calls.append(audio);
+  $('#bird-profile').onclose = () => {
+    audio.pause();
+    calls.replaceChildren();
+  };
+  gallery.onclick = () => audio.pause();
+  $('#bird-visits').onclick = () => {
+    $('#bird-profile').close();
+    resetFilters();
+    $('#filter-species').value = name;
+    $('#advanced-filters').open = true;
+    go('journal');
+    loadLibrary().catch(error => toast(error.message));
+    $('.visits-section').scrollIntoView();
+  };
+  $('#bird-profile').showModal();
+}
+
+let cameraRows = [];
+function renderCameraGrid(health) {
+  const live = state.status?.live;
+  if (!live) return;
+  $('#discover-dashboard').hidden = health.demo;
+  $('#discover-dashboard').disabled = !live.configured || cameraRequest;
+  $('#camera-summary').textContent = health.demo ? 'Sample cameras' :
+    health.capture.error || (health.capture.last_sync ? 'Last USB check ' + date(health.capture.last_sync) : 'Waiting for a successful USB check');
+  const compact = name => name.replaceAll(' ', '').toLowerCase();
+  const cameras = cameraRows.filter(row => row.camera !== 'BirdNET-Pi audio reference');
+  const feeds = new Set([...(live.cameras || []), live.default_camera].filter(Boolean));
+  for (const feed of feeds) {
+    if (!cameras.some(row => compact(row.camera) === compact(feed))) cameras.push({camera:feed});
+  }
+  const grid = $('#camera-grid');
+  const markup = cameras.map(row => {
+    const name = escape(row.camera);
+    const feed = [...feeds].find(f => compact(row.camera) === compact(f)) || row.camera;
+    const pending = (row.video_pending || 0) + (row.audio_pending || 0);
+    const healthLabel = row.errors ? `${row.errors} processing errors` :
+      pending ? `${pending} pending` : row.clips ? 'Queue clear' : 'No clips yet';
+    const status = row.last_clip ? 'Last clip ' + date(row.last_clip) : 'Waiting for first clip';
+    const active = ['connecting','streaming'].includes(live.state);
+    const available = live.configured && (!active || feed === live.camera);
+    return `<article class="camera-tile settings-card">
+      <img src="${escape(row.thumbnail || '/static/branch.svg')}" alt="">
+      <h2>${name}</h2><p class="small">${escape(row.role || '')} ${escape(status)}</p>
+      <p class="small"><span class="confidence-badge ${row.errors ? 'confidence-likely' : row.clips ? 'confidence-high' : 'confidence-review'}">${healthLabel}</span> &middot; ${row.clips || 0} visits</p>
+      <div class="dialog-actions"><button class="button secondary" data-browse="${name}">Visits</button>
+      <button class="button primary" data-feed="${escape(feed)}" ${available ? '' : 'disabled'}>${active && feed === live.camera ? 'Watching' : health.demo ? 'Play demo' : 'Live view'}</button></div>
+    </article>`;
+  }).join('') || '<p>Connect Blink or import a clip to see your cameras.</p>';
+  if (grid.dataset.signature === markup) return;
+  grid.dataset.signature = markup;
+  grid.innerHTML = markup;
+}
+$('#camera-grid').addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const picker = $('#filter-camera');
+  const name = button.closest('article').querySelector('[data-browse]').dataset.browse;
+  if (![...picker.options].some(option => option.value === name)) picker.add(new Option(name, name));
+  picker.value = name;
+  picker.dispatchEvent(new Event('change'));
+  go('journal');
+  if (button.dataset.feed) {
+    selectedCamera = button.dataset.feed;
+    $('#start-live').click();
+    $('.live-panel').scrollIntoView({block:'center'});
+  } else {
+    resetFilters();
+    $('.visits-section').scrollIntoView();
+  }
+});
+
+const cropCanvas = $('#crop-canvas');
+const cropContext = cropCanvas.getContext('2d');
+let cropImage;
+let cropStart;
+function drawCrop() {
+  if (!cropImage?.naturalWidth) return;
+  const {width, height} = cropCanvas;
+  const [left, top, right, bottom] = cropInputs.map(input => input.valueAsNumber);
+  cropContext.drawImage(cropImage, 0, 0, width, height);
+  if (!(left < right && top < bottom)) return;
+  const box = [left*width, top*height, (right-left)*width, (bottom-top)*height];
+  cropContext.fillStyle = 'rgba(10,28,14,.53)';
+  cropContext.fillRect(0, 0, width, height);
+  cropContext.drawImage(cropImage, ...box, ...box);
+  cropContext.strokeStyle = '#fbf8df';
+  cropContext.lineWidth = 4;
+  cropContext.strokeRect(...box);
+}
+function updateCropImage() {
+  const name = $('#profile-camera').value.trim();
+  const url = cameraRows.find(row => row.camera === name)?.thumbnail;
+  $('#crop-editor').hidden = !url || !$('#profile-custom-crop').checked;
+  if ($('#crop-editor').hidden) return;
+  if (cropImage?.getAttribute('src') === url) { drawCrop(); return; }
+  const image = new Image();
+  cropImage = image;
+  image.onload = () => {
+    if (image !== cropImage) return;
+    cropCanvas.width = image.naturalWidth;
+    cropCanvas.height = image.naturalHeight;
+    drawCrop();
+  };
+  image.onerror = () => { if (image === cropImage) $('#crop-editor').hidden = true; };
+  image.src = url;
+}
+function cropPoint(event) {
+  const rect = cropCanvas.getBoundingClientRect();
+  const bound = value => Math.max(0, Math.min(1, value));
+  return [bound((event.clientX - rect.left)/rect.width), bound((event.clientY - rect.top)/rect.height)];
+}
+cropCanvas.onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  cropCanvas.setPointerCapture(event.pointerId);
+  cropStart = cropPoint(event);
+};
+cropCanvas.onpointermove = event => {
+  if (!cropStart || !cropCanvas.hasPointerCapture(event.pointerId)) return;
+  const [x, y] = cropPoint(event);
+  const [a, b] = cropStart;
+  if (Math.abs(x-a) < .01 || Math.abs(y-b) < .01) return;
+  const values = [Math.min(a,x), Math.min(b,y), Math.max(a,x), Math.max(b,y)];
+  cropInputs.forEach((input,i) => { input.value = values[i].toFixed(3); });
+  drawCrop();
+};
+cropCanvas.onlostpointercapture = () => { cropStart = null; };
+cropInputs.forEach(input => input.addEventListener('input', drawCrop));
+$('#reset-crop').onclick = () => {
+  cropInputs.forEach((input,i) => { input.value = i < 2 ? 0 : 1; });
+  drawCrop();
+};
 
 refresh();
 setInterval(refresh, 2500);

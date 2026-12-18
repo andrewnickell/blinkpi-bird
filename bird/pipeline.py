@@ -26,6 +26,17 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def thumbnail_index(sharpness, evidence, species):
+    """Prefer sharp frames supporting the winner, with confidence weighted more heavily."""
+    votes = evidence.get("frames", [])
+    matches = [i for i, vote in enumerate(votes[:len(sharpness)])
+               if species and vote.get("species") == species]
+    if not matches:
+        return max(range(len(sharpness)), key=sharpness.__getitem__)
+    peak = max(sharpness[i] for i in matches) or 1
+    return max(matches, key=lambda i: .7 * votes[i]["confidence"] + .3 * sharpness[i] / peak)
+
+
 class Pipeline:
     def __init__(self, settings, store):
         self.settings, self.store = settings, store
@@ -157,8 +168,10 @@ class Pipeline:
                 import numpy as np
                 values = np.asarray(image.convert("L"), dtype=np.float32)
                 return float(np.var(values[:, 1:] - values[:, :-1]))
-            best = max(frames, key=sharpness)
-            best.save(self.settings.data / "thumbs" / f"{identity}.jpg", quality=85)
+            clarity = [sharpness(frame) for frame in frames]
+            initial = thumbnail_index(clarity, {}, None)
+            thumbnail = self.settings.data / "thumbs" / f"{identity}.jpg"
+            frames[initial].save(thumbnail, quality=85)
             self.store.execute("UPDATE visits SET duration=?,thumb=1 WHERE id=?", (duration, identity))
             if not analyze_video:
                 self.store.execute("UPDATE visits SET status='archived' WHERE id=?", (identity,))
@@ -174,6 +187,9 @@ class Pipeline:
             evidence = getattr(self.classifier, 'last_evidence', {}) or {}
             top = predictions[0]
             background = top["species"].lower() in {"background", "unknown", "__background__"}
+            best = thumbnail_index(clarity, evidence, None if background else top["species"])
+            if best != initial:
+                frames[best].save(thumbnail, quality=85)
             confident = top["confidence"] >= cfg.confidence_threshold
             species = top["species"] if confident and not background else None
             status = "no_bird" if confident and background else "ready"
