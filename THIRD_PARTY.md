@@ -12,3 +12,5 @@ The BlinkPi capture engine is included and extended in this repository. Other de
 - **FFmpeg / ffprobe:** external tools; licensing depends on the installed build. See [FFmpeg legal information](https://ffmpeg.org/legal.html).
 
 Bird/branch SVG illustrations are original project assets. No stock bird photos or fabricated sightings ship in the app.
+
+The **Try real birdsong** action downloads the pinned BirdNET-Pi `tests/testdata/Pica pica_30s.wav` reference recording and verifies Git blob `2ff22a6b842a9da955551b88f9a07e65f56975e3`. Attribution: BirdNET-Pi project / Patrick McGuire, with BirdNET developed by the Cornell Lab of Ornithology and Chemnitz University of Technology. Source and the [upstream license](https://github.com/Nachtzuster/BirdNET-Pi/blob/88985a3a6fb1931a33f26ba1c46717a2a444c5b7/LICENSE) appear in the visit dialog. The runtime-produced demo MP4 converts the recording to AAC and adds an original waveform cover; that sample adaptation is provided under CC BY-NC-SA 4.0 as well. The recording and generated MP4 are cached in ignored demo data rather than bundled into the repository or wheel.

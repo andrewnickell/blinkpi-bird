@@ -18,7 +18,9 @@ from .config import Settings
 from .live import LiveView
 from .pipeline import MAX_CLIP_BYTES, Pipeline, now
 from .store import Store
-from .demo import Demo
+from .demo import Demo, REFERENCE_SOURCE
+from .audio import AudioQueue
+from .reference import SOURCE_URL, LICENSE_URL
 from .updates import UpdateManager
 
 
@@ -63,6 +65,9 @@ def create_app(root=None, start_worker=True):
     live = LiveView(settings)
     pipeline.audio.live_busy = lambda: live.state in {"connecting", "streaming"}
     demo = Demo(settings)
+    pipeline.demo_audio = AudioQueue(pipeline, store=demo.store, directory=demo.directory, is_demo=True)
+    pipeline.demo_audio.model = pipeline.audio.model  # One model instance, one processing worker.
+    pipeline.demo_audio.live_busy = lambda: demo.live
     updates = UpdateManager(settings)
 
     def active_store():
@@ -105,7 +110,7 @@ def create_app(root=None, start_worker=True):
                 "model_installed": model_ok, "runtime_available": Classifier.runtime_available(),
                 "ffmpeg_available": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
                 "capture": pipeline.capture.status(), "import_error": pipeline.import_error,
-                "audio": pipeline.audio.status(),
+                "audio": (pipeline.demo_audio if cfg.demo_mode else pipeline.audio).status(),
                 "demo_mode": cfg.demo_mode, "live": demo.live_status() if cfg.demo_mode else live.status(),
                 "inbox": str(settings.data / "inbox")}
 
@@ -136,6 +141,8 @@ def create_app(root=None, start_worker=True):
 
     @app.post("/api/demo")
     async def demo_mode(body: DemoMode):
+        if body.reset and pipeline.demo_audio.running:
+            raise HTTPException(409, "Wait for the current audio window before resetting the demo")
         if body.enabled:
             await asyncio.to_thread(demo.seed, body.reset)
             await live.stop()
@@ -143,6 +150,15 @@ def create_app(root=None, start_worker=True):
         settings.save({"demo_mode": body.enabled})
         pipeline.wake.set()
         return {"demo_mode": body.enabled}
+
+    @app.post("/api/demo/audio/sample")
+    async def demo_audio_sample():
+        if not settings.config.demo_mode:
+            raise HTTPException(422, "Enter demo mode to add the reference clip")
+        try:
+            return await asyncio.to_thread(demo.prepare_audio_sample)
+        except Exception as exc:
+            raise HTTPException(422, "Could not prepare the sample. Check FFmpeg and the internet connection, then retry.") from exc
 
     @app.get("/api/updates")
     def update_status():
@@ -164,7 +180,7 @@ def create_app(root=None, start_worker=True):
     async def install_update(body: UpdateApproval, background: BackgroundTasks):
         if not hasattr(app.state, "request_shutdown"):
             raise HTTPException(409, "Start with blinkpi-bird serve to enable supervised updates")
-        if pipeline.capture.running or pipeline.audio.running or live.state in {"connecting", "streaming"} or store.rows("SELECT id FROM visits WHERE status='processing' LIMIT 1"):
+        if pipeline.capture.running or pipeline.audio.running or pipeline.demo_audio.running or live.state in {"connecting", "streaming"} or store.rows("SELECT id FROM visits WHERE status='processing' LIMIT 1"):
             raise HTTPException(409, "Wait for video/audio processing to finish and stop live view before updating")
         try:
             result = updates.prepare_install(body.target, body.token, body.confirmed)
@@ -187,7 +203,11 @@ def create_app(root=None, start_worker=True):
 
     @app.get("/api/visits")
     def visits():
-        return {"visits": active_store().visits()}
+        rows = active_store().visits()
+        for row in rows:
+            if row["audio_reference"]:
+                row["reference"] = {"source_url": SOURCE_URL, "license_url": LICENSE_URL}
+        return {"visits": rows}
 
     @app.get("/api/species")
     def species():
@@ -236,6 +256,8 @@ def create_app(root=None, start_worker=True):
     @app.patch("/api/visits/{identity}")
     def correct(identity: str, body: Correction):
         require_visit(identity)
+        if active_store().rows("SELECT source FROM visits WHERE id=?", (identity,))[0]["source"] == REFERENCE_SOURCE:
+            raise HTTPException(422, "The audio reference contains no visual bird identification")
         species_name = body.species.strip() if body.species else None
         active_store().execute("UPDATE visits SET correction=?,reviewed=? WHERE id=?", (species_name or None, int(bool(species_name)), identity))
         return {"saved": True}
@@ -251,7 +273,12 @@ def create_app(root=None, start_worker=True):
     @app.post("/api/visits/{identity}/audio/retry")
     def retry_audio(identity: str):
         require_visit(identity)
-        if settings.config.demo_mode or not settings.config.audio_enabled:
+        if settings.config.demo_mode:
+            row = demo.store.rows("SELECT source FROM visits WHERE id=?", (identity,))[0]
+            if row["source"] != REFERENCE_SOURCE:
+                raise HTTPException(422, "Use the real birdsong reference to try demo audio detection")
+            return {"queued": demo.store.enqueue_audio(identity, settings.config.audio_queue_limit, retry=True)}
+        if not settings.config.audio_enabled:
             raise HTTPException(422, "Enable audio outside demo mode to analyze captured clips")
         return {"queued": store.enqueue_audio(identity, settings.config.audio_queue_limit, retry=True)}
 

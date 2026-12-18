@@ -3,27 +3,22 @@
 Run from this checkout after downloading BirdNET weights. No samples enter your
 real journal. The reference is the upstream BirdNET-Pi magpie test recording.
 """
-import hashlib
 import json
 import subprocess
 import time
 from pathlib import Path
-from urllib.request import urlopen
 
 from bird.config import Settings
 from bird.pipeline import Pipeline
 from bird.store import Store
+from bird.reference import load_reference
 
 
 def main():
     root = Path('data/audio-validation').resolve()
     root.mkdir(parents=True, exist_ok=True)
     reference = root / 'Pica-pica-reference.wav'
-    with urlopen('https://raw.githubusercontent.com/Nachtzuster/BirdNET-Pi/88985a3a6fb1931a33f26ba1c46717a2a444c5b7/tests/testdata/Pica%20pica_30s.wav', timeout=45) as response:
-        data = response.read()
-    if hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest() != '2ff22a6b842a9da955551b88f9a07e65f56975e3':
-        raise RuntimeError('Reference recording verification failed')
-    reference.write_bytes(data)
+    load_reference(reference)
     video = root / 'reference-feeder.mp4'
     subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=green:s=320x240:r=5',
         '-i', str(reference), '-t', '30', '-c:v', 'libx264', '-c:a', 'aac', '-threads', '1',

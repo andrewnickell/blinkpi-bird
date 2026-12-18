@@ -3,6 +3,8 @@
 Run after installing playwright and its Chromium browser. Screenshots stay in data/ui-check.
 """
 import os
+import json
+import shutil
 import socket
 import subprocess
 import sys
@@ -19,6 +21,14 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     with tempfile.TemporaryDirectory() as directory:
         home = Path(directory)
+        audio_assets = [ROOT / 'models' / filename for filename in ('birdnet-2.4.tflite', 'birdnet-labels.txt', 'birdnet-names.json')]
+        reference = ROOT / 'data/audio-validation/Pica-pica-reference.wav'
+        test_real_demo = reference.exists() and all(path.exists() for path in audio_assets)
+        if test_real_demo:
+            (home / 'config.local.json').write_text(json.dumps(dict(zip(('audio_model_path', 'audio_labels_path', 'audio_names_path'), map(str, audio_assets)))))
+            cache = home / 'data/audio-validation'
+            cache.mkdir(parents=True)
+            shutil.copyfile(reference, cache / reference.name)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -98,6 +108,17 @@ def main():
                 page.screenshot(path=str(output / 'demo-mobile.png'), full_page=True)
                 page.set_viewport_size({'width': 1440, 'height': 1100})
                 page.screenshot(path=str(output / 'demo-desktop.png'), full_page=True)
+                if test_real_demo:
+                    page.get_by_role('button', name='Stop watching', exact=True).click()
+                    page.get_by_role('button', name='Try real birdsong', exact=True).click()
+                    expect(page.locator('#detail-title')).to_have_text('Birdsong listening test')
+                    expect(page.locator('#detail-audio-status')).to_contain_text('calculate a fresh identification')
+                    expect(page.locator('#audio-detections')).to_be_empty()
+                    expect(page.locator('#correction-form')).to_be_hidden()
+                    page.get_by_role('button', name='Run BirdNET on this clip', exact=True).click()
+                    expect(page.locator('#audio-detections')).to_contain_text('Eurasian Magpie', timeout=30000)
+                    page.screenshot(path=str(output / 'real-birdsong-demo.png'), full_page=True)
+                    page.locator('#close-dialog').click()
                 page.get_by_role('button', name='Exit demo', exact=True).click()
                 expect(page.locator('#demo-banner')).to_be_hidden()
                 expect(page.locator('#latest-content h3')).to_have_text('Northern Cardinal')

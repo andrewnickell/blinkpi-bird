@@ -99,9 +99,11 @@ class BirdNET:
 
 
 class AudioQueue:
-    def __init__(self, pipeline):
+    def __init__(self, pipeline, store=None, directory=None, is_demo=False):
         self.pipeline = pipeline
-        self.settings, self.store = pipeline.settings, pipeline.store
+        self.settings, self.store = pipeline.settings, store or pipeline.store
+        self.directory = directory or self.settings.data
+        self.is_demo = is_demo
         self.model = BirdNET()
         self.probe = ResourceProbe()
         self.live_busy = lambda: False
@@ -116,17 +118,17 @@ class AudioQueue:
 
     def status(self):
         counts = {row["status"]: row["count"] for row in self.store.rows("SELECT status,COUNT(*) AS count FROM audio_jobs GROUP BY status")}
-        return {"enabled": self.settings.config.audio_enabled, "model_installed": all(path.is_file() for path in self.paths()),
-                "running": self.running, "reason": "demo_mode" if self.settings.config.demo_mode else self.reason,
+        return {"enabled": self.settings.config.audio_enabled or self.is_demo, "model_installed": all(path.is_file() for path in self.paths()),
+                "running": self.running, "reason": self.reason, "is_demo": self.is_demo,
                 "counts": counts, "resources": self.resources,
                 "max_seconds": self.settings.config.audio_max_seconds, "model": "BirdNET 2.4 FP16"}
 
     def defer_reason(self):
         cfg = self.settings.config
-        if not cfg.audio_enabled:
+        if not cfg.audio_enabled and not self.is_demo:
             return "disabled"
-        if self.settings.config.demo_mode:
-            return "demo_mode"
+        if self.settings.config.demo_mode != self.is_demo:
+            return "demo_mode" if not self.is_demo else "not_demo_mode"
         if self.pipeline.stop.is_set():
             return "stopping"
         if self.live_busy():
@@ -186,7 +188,7 @@ class AudioQueue:
         if row["video_status"] == "error":
             self.finish(identity, "video_error")
             return
-        path = self.settings.data / "clips" / f"{identity}.mp4"
+        path = self.directory / "clips" / f"{identity}.mp4"
         duration = row["duration"]
         if duration is None:
             result = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",

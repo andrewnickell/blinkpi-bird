@@ -8,9 +8,17 @@ Source: [andrewnickell/blinkpi-bird](https://github.com/andrewnickell/blinkpi-bi
 
 Choose **Try demo mode** in the empty journal, or **Enter demo mode** under Settings. You can also start with `blinkpi-bird serve --demo`.
 
-Demo mode includes six example visits, three species, illustrations, short playable sample videos, corrections, a species collection, and simulated feeder playback. Everything is explicitly labelled as a demo. The bird artwork is original; example species scores are not inference results. FFmpeg generates the small videos locally once; images still work if FFmpeg is unavailable.
+Demo mode includes six example visits, three species, illustrations, short playable sample videos, corrections, a species collection, and simulated feeder playback. Everything is explicitly labelled as a demo. The bird artwork is original; the six illustrated visits have example scores rather than inference results. FFmpeg generates the small videos locally once; images still work if FFmpeg is unavailable.
 
-The demo has a separate database and media under `data/demo`. It never writes sample sightings into your real journal, opens a Blink session, or runs the bird model. USB collection and real clip processing pause while demo mode is enabled. **Exit demo** returns to your real journal; **Reset demo journal** only resets the practice data. Demo mode applies to the whole app, including other browsers connected to it.
+The demo has a separate database and media under `data/demo`. It never writes sample sightings into your real journal or opens a Blink session. USB collection and real clip processing pause while demo mode is enabled. **Exit demo** returns to your real journal; **Reset demo journal** only resets practice data and its audio jobs. Demo mode applies to the whole app, including other browsers connected to it.
+
+### Try actual bird sounds without a camera
+
+In demo mode choose **Try real birdsong**, then **Run BirdNET on this clip** in the opened visit. The app adds a 30-second real reference recording from BirdNET-Pi, converted to AAC in an MP4 with an original waveform cover. There is no camera footage and no seeded sound identification. The result is calculated locally by the actual BirdNET model, with timestamp buttons to replay the supporting sound.
+
+The first request downloads about 3 MB of pinned, hash-verified reference audio, then caches the prepared clip. The source and CC BY-NC-SA 4.0 license are linked beside its results. The clip and its queue remain in the demo database. The demo reuses the same single-thread model and processing worker as real clips, with the same CPU/memory/temperature guards; it does not run a second inference worker. It pauses when demo mode is exited or feeder playback is open. The real-capture audio preference can stay off while you explicitly run this reference test.
+
+The acoustic model/runtime must already be installed; if needed, run `python scripts/download_audio_model.py` and install the inference extra. The reference's waveform is not a visual bird, so visual correction is disabled for that clip. Resetting the demo clears its computed sound results.
 
 ## Git updates, with approval
 
@@ -61,7 +69,7 @@ CPU measurements warm up before the first job. These are cooperative guards, not
 
 Clips without an audio track, insufficient audio, and failed videos receive explicit states without blocking image processing. Completed sound results appear under **Heard nearby · audio evidence** in the visit dialog, with a timestamp button to play the strongest supporting window. They never overwrite the species seen in the image or enter the visual species collection. A calling bird can be outside the frame. Confidence is a model score, not a calibrated probability; location/season filtering is not applied yet.
 
-The SQLite audio queue resumes at its saved window after a restart. Audio is off by default, pauses in demo mode, and does not fabricate sounds for the illustrated demo clips. The weights have noncommercial/share-alike terms; see [THIRD_PARTY.md](THIRD_PARTY.md).
+The SQLite audio queue resumes at its saved window after a restart. Real-clip audio is off by default and pauses in demo mode. Only the explicitly requested birdsong reference can run through the separate demo queue; the six illustrated clips have no sounds or fabricated acoustic results. The weights have noncommercial/share-alike terms; see [THIRD_PARTY.md](THIRD_PARTY.md).
 
 To verify the actual decoder, queue, and model without a Blink camera:
 

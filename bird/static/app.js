@@ -6,7 +6,7 @@ const date = (value, opts = {}) => new Date(value).toLocaleString(undefined, opt
 const time = (value) => date(value, { hour: 'numeric', minute: '2-digit' });
 const isToday = (value) => new Date(value).toDateString() === new Date().toDateString();
 const needsReview = (visit) => !visit.reviewed && visit.status !== 'no_bird' && (!visit.species || visit.status !== 'ready');
-const statusLabel = (visit) => visit.demo ? (visit.reviewed ? 'Your demo identification' : 'Demo identification · example only') : visit.reviewed ? 'Identified by you' : ({ queued: 'Waiting to classify', processing: 'Taking a closer look…', needs_model: 'Model setup needed', no_bird: 'Model suggests background', error: 'Processing needs attention' }[visit.status] || (visit.species ? `${Math.round(visit.confidence * 100)}% model confidence` : 'Needs a second look'));
+const statusLabel = (visit) => visit.audio_reference ? 'Real birdsong · run BirdNET to identify it' : visit.demo ? (visit.reviewed ? 'Your demo identification' : 'Demo identification · example only') : visit.reviewed ? 'Identified by you' : ({ queued: 'Waiting to classify', processing: 'Taking a closer look…', needs_model: 'Model setup needed', no_bird: 'Model suggests background', error: 'Processing needs attention' }[visit.status] || (visit.species ? `${Math.round(visit.confidence * 100)}% model confidence` : 'Needs a second look'));
 let toastTimer;
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').hidden = true, 6500); }
 async function api(path, options = {}) {
@@ -115,7 +115,7 @@ function renderStatus() {
 }
 const audioLabels = { queued: 'Waiting for a quiet moment on the Pi', processing: 'Listening to this clip…', ready: 'Audio analysis complete', no_audio: 'This clip has no audio track', too_short: 'Not enough audio to analyze', needs_model: 'Audio model setup needed', queue_full: 'Not queued: audio backlog is full', video_error: 'Audio skipped because the video could not be read', error: 'Audio analysis needs attention' };
 function renderAudioStatus(audio) {
-  const reasons = { disabled: 'Clip audio identification is off.', demo_mode: 'Paused in demo mode. The illustrated samples have no birdsong.', live_view: 'Paused while live view is open.', capturing: 'Waiting for USB capture to finish.', video_priority: 'Video jobs are being processed first.', measuring_load: 'Measuring the current CPU load…', cpu_busy: 'Waiting for CPU usage to fall.', low_memory: 'Waiting for more available memory.', too_warm: 'Waiting for the Pi to cool down.', idle: 'Ready for captured clips.', analyzing: 'Listening to a three-second window.', stopping: 'Stopping audio work.' };
+  const reasons = { disabled: 'Clip audio identification is off.', demo_mode: 'Real clip processing is paused in demo mode.', not_demo_mode: 'Demo audio is paused outside demo mode.', live_view: 'Paused while feeder playback is open.', capturing: 'Waiting for USB capture to finish.', video_priority: 'Video jobs are being processed first.', measuring_load: 'Measuring the current CPU load…', cpu_busy: 'Waiting for CPU usage to fall.', low_memory: 'Waiting for more available memory.', too_warm: 'Waiting for the Pi to cool down.', idle: audio.is_demo ? 'Ready to analyze the real birdsong demo.' : 'Ready for captured clips.', analyzing: 'Listening to a three-second window.', stopping: 'Stopping audio work.' };
   const queued = (audio.counts.queued || 0) + (audio.counts.processing || 0);
   $('#audio-status').textContent = `${reasons[audio.reason] || 'Waiting for the next clip.'} ${queued} audio clips pending.`;
   const r = audio.resources;
@@ -161,6 +161,7 @@ function openVisit(id) {
   $('#detail-title').textContent = common(visit.display_species);
   $('#detail-confidence').textContent = `${statusLabel(visit)}${visit.duration ? ` · ${visit.duration.toFixed(1)} seconds` : ''}`;
   $('#detail-error').textContent = visit.error || '';
+  $('#correction-form').hidden = !!visit.audio_reference;
   $('#retry-clip').hidden = !!visit.demo;
   $('#predictions').innerHTML = visit.predictions.map(p => `<div class="prediction"><span>${escape(common(p.species))}</span><span>${Math.round(p.confidence * 100)}%</span></div>`).join('');
   $('#correction').value = visit.correction || '';
@@ -170,10 +171,16 @@ function openVisit(id) {
 }
 function renderAudioEvidence(visit) {
   const audio = visit.audio;
-  $('#detail-audio-status').textContent = visit.demo ? 'Illustrated demo clips contain no sound.' : audio ? `${audioLabels[audio.status] || audio.status}${audio.analyzed_seconds ? ` · ${audio.analyzed_seconds.toFixed(1)} seconds analyzed` : ''}${audio.error ? ` · ${audio.error}` : ''}${audio.status === 'ready' && !audio.detections.length ? ' · No bird sounds above your confidence threshold.' : ''}` : 'Audio has not been queued. Enable clip audio identification in Settings.';
+  $('#detail-audio-status').textContent = visit.demo && !visit.audio_reference ? 'Illustrated demo clips contain no sound.' : audio ? `${audioLabels[audio.status] || audio.status}${audio.analyzed_seconds ? ` · ${audio.analyzed_seconds.toFixed(1)} seconds analyzed` : ''}${audio.error ? ` · ${audio.error}` : ''}${audio.status === 'ready' && !audio.detections.length ? ' · No bird sounds above your confidence threshold.' : ''}` : visit.audio_reference ? 'Real reference audio, with a waveform cover. Play it, then run BirdNET below to calculate a fresh identification.' : 'Audio has not been queued. Enable clip audio identification in Settings.';
   $('#audio-detections').innerHTML = (audio?.detections || []).map(d => `<button class="heard-detection" data-seek="${Number(d.start_seconds)}"><span>${escape(common(d.species))}<small>${Number(d.start_seconds).toFixed(1)}–${Number(d.end_seconds).toFixed(1)} seconds · play this moment</small></span><span>${Math.round(d.confidence * 100)}%</span></button>`).join('');
   $('#audio-detections').querySelectorAll('[data-seek]').forEach(button => button.addEventListener('click', () => { $('#detail-video').currentTime = Number(button.dataset.seek); $('#detail-video').play().catch(error => toast(error.message)); }));
-  $('#retry-audio').hidden = visit.demo || !state.status.audio.enabled;
+  $('#retry-audio').hidden = visit.demo ? !visit.audio_reference : !state.status.audio.enabled;
+  $('#retry-audio').textContent = visit.audio_reference ? 'Run BirdNET on this clip' : 'Analyze clip audio again';
+  $('#retry-audio').disabled = ['queued', 'processing'].includes(audio?.status);
+  let credit = $('#reference-credit');
+  if (!credit) { credit = document.createElement('p'); credit.id = 'reference-credit'; credit.className = 'small muted'; $('.audio-evidence').append(credit); }
+  credit.hidden = !visit.audio_reference;
+  if (visit.audio_reference) credit.innerHTML = `Audio: <a href="${escape(visit.reference.source_url)}" target="_blank" rel="noreferrer">BirdNET-Pi reference recording</a> · <a href="${escape(visit.reference.license_url)}" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>. Converted to AAC with an original waveform cover; no camera footage.`;
 }
 $('#close-dialog').addEventListener('click', () => $('#visit-dialog').close());
 $('#visit-dialog').addEventListener('close', () => { $('#detail-video').pause(); $('#detail-video').removeAttribute('src'); $('#detail-video').load(); state.selected = null; });
@@ -181,7 +188,7 @@ $('#correction-form').addEventListener('submit', event => { event.preventDefault
 async function saveCorrection(species) { await action($('#correction-form button[type=submit]'), async () => { await api(`/api/visits/${state.selected}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ species }) }); $('#visit-dialog').close(); toast(species ? 'Identification saved in your visitor book.' : 'Using the model’s identification again.'); await refresh(); }); }
 $('#clear-correction').addEventListener('click', () => saveCorrection(null));
 $('#retry-clip').addEventListener('click', () => action($('#retry-clip'), async () => { await api(`/api/visits/${state.selected}/retry`, { method: 'POST' }); $('#visit-dialog').close(); toast('Clip queued for another look.'); await refresh(); }));
-$('#retry-audio').addEventListener('click', () => action($('#retry-audio'), async () => { const result = await api(`/api/visits/${state.selected}/audio/retry`, { method: 'POST' }); toast(result.queued ? 'Clip audio queued. Video processing keeps priority.' : 'Audio is already queued, or the queue is full.'); $('#visit-dialog').close(); await refresh(); }));
+$('#retry-audio').addEventListener('click', () => action($('#retry-audio'), async () => { const result = await api(`/api/visits/${state.selected}/audio/retry`, { method: 'POST' }); toast(result.queued ? 'Audio queued. Results will appear here as BirdNET listens.' : 'Audio is already queued, or the queue is full.'); await refresh(); }));
 $('#queue-audio').addEventListener('click', () => action($('#queue-audio'), async () => { const result = await api('/api/audio/queue', { method: 'POST' }); toast(`${result.queued} audio clips queued for idle-time analysis.`); await refresh(); }));
 $('#upload').addEventListener('change', async event => {
   const file = event.target.files[0]; if (!file) return;
@@ -225,6 +232,16 @@ $('#try-demo').addEventListener('click', () => action($('#try-demo'), async () =
 $('#toggle-demo').addEventListener('click', () => action($('#toggle-demo'), () => setDemo(!state.status.demo_mode)));
 $('#exit-demo').addEventListener('click', () => action($('#exit-demo'), () => setDemo(false)));
 $('#reset-demo').addEventListener('click', () => action($('#reset-demo'), () => setDemo(true, true)));
+$('#try-audio-demo').addEventListener('click', () => action($('#try-audio-demo'), async () => {
+  const button = $('#try-audio-demo'); const label = button.textContent;
+  button.textContent = 'Preparing real audio…';
+  try {
+    const sample = await api('/api/demo/audio/sample', { method: 'POST' });
+    state.signature = ''; await refresh(); go('journal');
+    if ($('#visit-dialog').open) $('#visit-dialog').close();
+    openVisit(sample.id);
+  } finally { button.textContent = label; }
+}));
 function renderUpdates() {
   const u = state.updates;
   const labels = { unchecked: 'Not checked yet.', checking: 'Checking Git for updates…', current: 'You’re up to date.', available: 'A new update is available.', diverged: 'Local Git history needs a manual update.', unconfigured: 'Connect this Git checkout to an origin remote to receive updates.', error: 'The update check could not finish.', installing: 'Installing the approved update. The app will restart shortly.' };

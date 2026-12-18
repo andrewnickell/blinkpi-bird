@@ -1,14 +1,21 @@
-"""An isolated, explicitly illustrated demo journal; no camera or network required."""
+"""An isolated demo journal with illustrations and an optional real-audio reference."""
 import hashlib
 import json
 import shutil
 import subprocess
+import threading
+import wave
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+import numpy as np
 
 from .store import Store
+from .reference import LICENSE_URL, SOURCE_URL, load_reference
+
+REFERENCE_ID = hashlib.sha256(b"blinkpi-bird-demo:real-birdsong-v1").hexdigest()
+REFERENCE_SOURCE = "demo:birdnet-reference"
 
 SPECIES = [
     ("Cardinalis cardinalis (Northern Cardinal)", "#b94a36", "#78392e"),
@@ -60,6 +67,7 @@ class Demo:
             folder.mkdir(parents=True, exist_ok=True)
         self.store = Store(self.directory / "birds.sqlite3")
         self.live = False
+        self.sample_lock = threading.Lock()
 
     def seed(self, reset=False):
         if self.store.rows("SELECT id FROM visits LIMIT 1") and not reset:
@@ -76,6 +84,7 @@ class Demo:
                     "-movflags", "+faststart", "-y", str(video)], check=True, capture_output=True, timeout=45)
             templates.append((thumb, video))
         if reset:
+            self.store.execute("DELETE FROM audio_jobs")
             self.store.execute("DELETE FROM visits")
         current = datetime.now(timezone.utc)
         for index, minutes in enumerate((12, 38, 84, 175, 310, 1520)):
@@ -93,6 +102,46 @@ class Demo:
                 duration=?,thumb=1 WHERE id=?""", (name, confidence,
                 json.dumps([{"species": SPECIES[kind][0], "confidence": confidence}]),
                 4 if video.exists() else None, identity))
+
+    def prepare_audio_sample(self):
+        """Add a waveform-covered video with real reference audio; no seeded detections."""
+        if not shutil.which("ffmpeg"):
+            raise ValueError("Install FFmpeg to prepare the real birdsong demo")
+        with self.sample_lock:
+            video = self.directory / "clips" / f"{REFERENCE_ID}.mp4"
+            thumb = self.directory / "thumbs" / f"{REFERENCE_ID}.jpg"
+            if not video.exists() or not thumb.exists():
+                reference = load_reference(self.directory / "reference.wav", cached=(
+                    self.settings.data / "audio-validation" / "Pica-pica-reference.wav",))
+                with wave.open(str(reference), "rb") as stream:
+                    samples = np.frombuffer(stream.readframes(stream.getnframes()), dtype="<i2").astype(np.float32)
+                amplitudes = np.max(np.abs(samples.reshape(240, -1)), axis=1)
+                amplitudes /= max(1, float(amplitudes.max()))
+                image = Image.new("RGB", (960, 540), "#f1f2e9")
+                draw = ImageDraw.Draw(image)
+                draw.text((48, 44), "BIRDSONG / REAL AUDIO DEMO", fill="#355846", font=ImageFont.load_default(size=24))
+                draw.text((48, 98), "Listen first. Then let BirdNET take a turn.", fill="#647062", font=ImageFont.load_default(size=19))
+                for index, amplitude in enumerate(amplitudes):
+                    x = 48 + index * 3.6
+                    height = max(3, float(amplitude) * 115)
+                    draw.line((x, 290-height, x, 290+height), fill="#648270", width=2)
+                draw.text((48, 455), "30-second reference recording / no camera footage", fill="#647062", font=ImageFont.load_default(size=18))
+                draw.text((48, 493), "BirdNET-Pi reference sample / CC BY-NC-SA 4.0", fill="#647062", font=ImageFont.load_default(size=14))
+                image.save(thumb, quality=90)
+                temporary = video.with_suffix(".partial.mp4")
+                try:
+                    subprocess.run(["ffmpeg", "-v", "error", "-loop", "1", "-i", str(thumb),
+                        "-i", str(reference), "-t", "30", "-r", "5", "-vf", "scale=640:-2",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-threads", "1",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+                        "-y", str(temporary)], check=True, capture_output=True, timeout=60)
+                    temporary.replace(video)
+                finally:
+                    temporary.unlink(missing_ok=True)
+            timestamp = datetime.now(timezone.utc).isoformat()
+            self.store.add((REFERENCE_ID, REFERENCE_SOURCE, "BirdNET-Pi audio reference", timestamp, timestamp))
+            self.store.execute("UPDATE visits SET status='ready',duration=30,thumb=1 WHERE id=?", (REFERENCE_ID,))
+            return {"id": REFERENCE_ID, "source_url": SOURCE_URL, "license_url": LICENSE_URL}
 
     def live_status(self):
         visits = self.store.visits()

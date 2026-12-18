@@ -66,8 +66,11 @@ class Store:
         rows = self.rows("SELECT * FROM visits ORDER BY seen_at DESC LIMIT ?", (limit,))
         for row in rows:
             row["demo"] = row["source"].startswith("demo:")
+            row["audio_reference"] = row["source"] == "demo:birdnet-reference"
             row["predictions"] = json.loads(row["predictions"])
             row["display_species"] = row["correction"] or row["species"] or ("No bird identified" if row["status"] == "no_bird" else "Unidentified visitor")
+            if row["audio_reference"]:
+                row["display_species"] = "Birdsong listening test"
             row["clip_url"] = f"/media/{row['id']}/clip"
             row["thumb_url"] = f"/media/{row['id']}/thumb" if row["thumb"] else None
         audio = {row["visit_id"]: row for row in self.rows("SELECT * FROM audio_jobs WHERE visit_id IN (SELECT id FROM visits ORDER BY seen_at DESC LIMIT ?)", (limit,))}

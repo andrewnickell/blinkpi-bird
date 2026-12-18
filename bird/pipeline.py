@@ -33,6 +33,8 @@ class Pipeline:
         self.threads = []
         self.capture = Capture(self)
         self.audio = AudioQueue(self)
+        self.demo_audio = None
+        self.worker_demo_mode = None
         self.import_error = None
         self.wake = threading.Event()
         self.stable = {}
@@ -152,10 +154,12 @@ class Pipeline:
             self.store.execute("UPDATE visits SET status='error',error=? WHERE id=?", (str(exc)[:1000], identity))
 
     def work_once(self):
+        if self.worker_demo_mode != self.settings.config.demo_mode:
+            self.audio.model.unload()
+            self.worker_demo_mode = self.settings.config.demo_mode
         if self.settings.config.demo_mode:
             self.audio.reason = "demo_mode"
-            self.audio.model.unload()
-            return "idle"
+            return "audio" if self.demo_audio and self.demo_audio.step() else "idle"
         rows = self.store.rows("SELECT * FROM visits WHERE status='queued' ORDER BY imported_at LIMIT 1")
         if rows:
             self.audio.reason = "video_priority"
