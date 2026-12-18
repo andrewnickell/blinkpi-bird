@@ -16,6 +16,7 @@ from PIL import Image
 from .classifier import Classifier
 from .capture import Capture
 from .audio import AudioQueue
+from .storage import ClipStorage
 
 log = logging.getLogger(__name__)
 MAX_CLIP_BYTES = 200 * 1024 * 1024
@@ -33,6 +34,8 @@ class Pipeline:
         self.threads = []
         self.capture = Capture(self)
         self.audio = AudioQueue(self)
+        self.storage = ClipStorage(settings, store, self.capture)
+        self.last_cleanup = 0
         self.demo_audio = None
         self.worker_demo_mode = None
         self.import_error = None
@@ -54,12 +57,19 @@ class Pipeline:
             thread.join(timeout=3)
 
     def ingest(self, path: Path, source: str, camera="Feeder", seen_at=None):
+        with self.activity_lock:
+            return self._ingest(path, source, camera, seen_at)
+
+    def _ingest(self, path, source, camera, seen_at):
         digest = hashlib.sha256()
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
         identity = digest.hexdigest()
         dest = self.settings.data / "clips" / f"{identity}.mp4"
+        previous = self.store.rows("SELECT camera, media_pruned FROM visits WHERE id=?", (identity,))
+        if previous and previous[0]["media_pruned"] and source.startswith("blinkpi:"):
+            return identity
         if not dest.exists():
             # Same-directory staging makes publication atomic, even across filesystems.
             with tempfile.NamedTemporaryFile(dir=dest.parent, suffix=".partial", delete=False) as temp:
@@ -71,8 +81,12 @@ class Pipeline:
                 staging.unlink(missing_ok=True)
         timestamp = seen_at or datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
         self.store.add((identity, source, camera, timestamp, now()))
+        if previous and previous[0]["media_pruned"]:
+            self.store.execute("UPDATE visits SET media_pruned=0 WHERE id=?", (identity,))
+        if previous:
+            camera = previous[0]["camera"]
         self.store.mark_import(source)
-        if self.settings.config.audio_enabled:
+        if self.settings.config.analyze_camera(camera, "audio"):
             self.store.enqueue_audio(identity, self.settings.config.audio_queue_limit)
         return identity
 
@@ -106,6 +120,9 @@ class Pipeline:
                     if not self.maintenance.is_set() and not self.settings.config.demo_mode:
                         self.scan_inbox()
                         self.capture.sync_once()
+                        if self.settings.config.auto_cleanup and time.monotonic() - self.last_cleanup >= 300:
+                            self.last_cleanup = time.monotonic()
+                            self.storage.cleanup()
                 self.import_error = None
             except Exception as exc:
                 self.import_error = str(exc)
@@ -127,8 +144,12 @@ class Pipeline:
         try:
             path = self.settings.data / "clips" / f"{identity}.mp4"
             duration = self.probe(path)
+            cfg = self.settings.config
+            camera = row.get("camera", "Feeder")
+            analyze_video = cfg.analyze_camera(camera, "video")
+            fractions = (0.15, 0.4, 0.65, 0.85) if analyze_video else (0.4,)
             frames = []
-            for fraction in (0.15, 0.4, 0.65, 0.85):
+            for fraction in fractions:
                 result = subprocess.run(["ffmpeg", "-v", "error", "-threads", "2", "-ss", str(duration * fraction), "-i", str(path), "-frames:v", "1", "-vf", "scale=960:-2", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"], capture_output=True, timeout=45, check=True)
                 frames.append(Image.open(io.BytesIO(result.stdout)).convert("RGB"))
             # Select the sharpest sampled frame for the journal thumbnail.
@@ -139,14 +160,17 @@ class Pipeline:
             best = max(frames, key=sharpness)
             best.save(self.settings.data / "thumbs" / f"{identity}.jpg", quality=85)
             self.store.execute("UPDATE visits SET duration=?,thumb=1 WHERE id=?", (duration, identity))
-            cfg = self.settings.config
+            if not analyze_video:
+                self.store.execute("UPDATE visits SET status='archived' WHERE id=?", (identity,))
+                return
             model, labels = self.settings.resolve(cfg.model_path), self.settings.resolve(cfg.labels_path)
             if not model.exists() or not labels.exists() or not self.classifier.runtime_available():
                 self.store.execute("UPDATE visits SET status='needs_model',error=? WHERE id=?", ("Install the bird model and a compatible TFLite runtime to classify this clip.", identity))
                 return
             self.classifier.load(model, labels)
             self.classifier.last_evidence = {}
-            predictions = self.classifier.predict(frames, cfg.crop)
+            crop = cfg.camera_profiles.get(camera, {}).get("crop") or cfg.crop
+            predictions = self.classifier.predict(frames, crop)
             evidence = getattr(self.classifier, 'last_evidence', {}) or {}
             top = predictions[0]
             background = top["species"].lower() in {"background", "unknown", "__background__"}

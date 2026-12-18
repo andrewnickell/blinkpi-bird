@@ -33,7 +33,8 @@ BACKUP_ID = re.compile(r'^\d{8}T\d{12}Z-[0-9a-f]{12}$')
 MEMBER = re.compile(r'^(?:database\.sqlite3|settings\.json|clips/[0-9a-f]{64}\.mp4|thumbs/[0-9a-f]{64}\.jpg|receipts/[0-9a-f]{64}\.json)$')
 TABLES = {
     'visits': ('id', 'source', 'camera', 'seen_at', 'imported_at', 'status', 'species', 'confidence',
-               'predictions', 'correction', 'reviewed', 'error', 'duration', 'thumb', 'evidence', 'favorite'),
+               'predictions', 'correction', 'reviewed', 'error', 'duration', 'thumb', 'evidence', 'favorite',
+               'dismissed', 'media_pruned'),
     'audio_jobs': ('visit_id', 'status', 'next_window', 'duration', 'analyzed_seconds', 'detections',
                    'error', 'model', 'updated_at', 'evidence'),
     'clip_labels': ('visit_id', 'species'),
@@ -46,7 +47,8 @@ REQUIRED = {
     'imports': {'source'},
 }
 SAFE_SETTINGS = {
-    'name', 'confidence_threshold', 'crop', 'audio_confidence_threshold', 'audio_max_seconds',
+    'name', 'confidence_threshold', 'crop', 'camera_profiles', 'storage_budget_gb',
+    'audio_confidence_threshold', 'audio_max_seconds',
     'audio_queue_limit', 'audio_max_cpu_percent', 'audio_min_free_mb', 'audio_max_temperature',
 }
 
@@ -203,11 +205,14 @@ class BackupManager:
                     for table in tables:
                         counts[table] = snapshot.execute(f'SELECT COUNT(*) FROM "{table}" NOT INDEXED').fetchone()[0]
                     if include_media:
-                        for row in snapshot.execute('SELECT id,thumb FROM visits NOT INDEXED'):
+                        pruned = ',media_pruned' if 'media_pruned' in tables['visits'] else ',0 AS media_pruned'
+                        for row in snapshot.execute(f'SELECT id,thumb{pruned} FROM visits NOT INDEXED'):
                             clip_id = row['id']
                             if not isinstance(clip_id, str) or not IDENTITY.fullmatch(clip_id):
                                 raise BackupError('Journal contains an invalid visit identifier')
                             for kind, suffix in (('clips', '.mp4'), ('thumbs', '.jpg')):
+                                if kind == 'clips' and row['media_pruned']:
+                                    continue
                                 path = self.media_root / kind / f'{clip_id}{suffix}'
                                 if path.exists():
                                     add(archive, path, f'{kind}/{clip_id}{suffix}')
@@ -302,7 +307,7 @@ class BackupManager:
                 raise BackupError('Backup contains an invalid confidence score')
             if key in {'duration', 'analyzed_seconds', 'next_window'} and value is not None and (not isinstance(value, (int, float)) or not 0 <= value <= 1000):
                 raise BackupError('Backup contains an invalid duration or progress value')
-            if key in {'favorite', 'reviewed', 'thumb'} and value not in {None, 0, 1}:
+            if key in {'favorite', 'reviewed', 'thumb', 'dismissed', 'media_pruned'} and value not in {None, 0, 1}:
                 raise BackupError('Backup contains an invalid flag')
         if table in {'visits', 'audio_jobs'} and data.get('status') == 'processing':
             data['status'] = 'queued'
@@ -446,7 +451,8 @@ class BackupManager:
                         continue
                     relative = PurePosixPath(name)
                     identity = relative.stem
-                    if not target.execute('SELECT 1 FROM visits WHERE id=?', (identity,)).fetchone():
+                    visit = target.execute('SELECT media_pruned FROM visits WHERE id=?', (identity,)).fetchone()
+                    if not visit:
                         continue
                     destination = self.media_root / ('capture/receipts' if relative.parts[0] == 'receipts' else relative.parts[0]) / relative.name
                     if destination.parent.resolve() != destination.parent.absolute():
@@ -458,6 +464,8 @@ class BackupManager:
                         counts['media_kept'] += 1
                         if not _regular(destination) or _digest(destination) != preview_entry(archive, name):
                             counts['media_conflicts'] += 1
+                        elif relative.parts[0] == 'clips' and visit['media_pruned']:
+                            target.execute('UPDATE visits SET media_pruned=0 WHERE id=?', (identity,))
                         continue
                     with tempfile.NamedTemporaryFile(dir=destination.parent, suffix='.partial', delete=False) as temp:
                         staged = Path(temp.name)
@@ -471,6 +479,8 @@ class BackupManager:
                         else:
                             os.link(staged, destination)
                             counts['media_restored'] += 1
+                            if relative.parts[0] == 'clips' and visit['media_pruned']:
+                                target.execute('UPDATE visits SET media_pruned=0 WHERE id=?', (identity,))
                     finally:
                         staged.unlink(missing_ok=True)
             return counts | {'restored': True, 'settings_restored': False, 'warnings': preview['warnings']}

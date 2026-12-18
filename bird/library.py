@@ -92,13 +92,15 @@ class Library:
 
     def _observations(self, visit):
         """Return independently accepted Seen/Heard identities, including manual IDs."""
+        if visit.get("dismissed"):
+            return []
         observed = {}
         if not visit.get("audio_reference"):
             result = ({"name": visit["correction"], "confidence": None} if visit.get("correction")
                       else accepted_models(visit, self.visual_threshold, self.audio_threshold)["visual"])
             if result:
                 observed[("visual", _name_key(result["name"]))] = {"name": result["name"], "source": "visual", "label": "Seen", "confidence": result.get("confidence")}
-        if visit.get("audio_reference") and visit.get("name_override"):
+        if visit.get("name_override"):
             name = visit["name_override"]
             observed[("audio", _name_key(name))] = {"name": name, "source": "audio", "label": "Heard", "confidence": None}
         else:

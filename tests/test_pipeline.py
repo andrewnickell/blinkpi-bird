@@ -39,6 +39,22 @@ def test_real_video_extracts_thumbnail_without_model(pipeline, video):
     assert Image.open(pipeline.settings.data / "thumbs" / f"{identity}.jpg").width == 960
 
 
+def test_camera_modes_control_analysis_and_keep_archived_video_playable(pipeline, video):
+    pipeline.settings.save({"audio_enabled": True, "camera_profiles": {
+        "Wide": {"mode": "archive"}, "Perch": {"mode": "audio"}
+    }})
+    pipeline.ingest(video, "wide", camera="Wide")
+    sound = video.with_name("sound.mp4")
+    sound.write_bytes(video.read_bytes() + b"different camera")
+    pipeline.ingest(sound, "perch", camera="Perch")
+    assert pipeline.work_once() == pipeline.work_once() == "video"
+    visits = {visit["camera"]: visit for visit in pipeline.store.visits()}
+    assert visits["Wide"]["status"] == visits["Perch"]["status"] == "archived"
+    assert visits["Wide"]["audio"] is None
+    assert visits["Perch"]["audio"]["status"] == "queued"
+    assert all(visit["thumb_url"] and visit["clip_url"] for visit in visits.values())
+
+
 def test_failed_video_remains_retryable(pipeline, tmp_path):
     path = tmp_path / "bad.mp4"
     path.write_bytes(b"invalid video")
@@ -83,10 +99,16 @@ def test_actual_downloaded_model_background_is_not_a_species(pipeline, video):
 def test_confidence_and_background_gate(pipeline, video, monkeypatch, top, score, expected_status, expected_species):
     for filename in ("birds.tflite", "labels.txt"):
         (pipeline.settings.root / filename).touch()
-    pipeline.settings.save({"model_path": "birds.tflite", "labels_path": "labels.txt"})
+    custom_crop = [0.1, 0.2, 0.8, 0.9]
+    pipeline.settings.save({"model_path": "birds.tflite", "labels_path": "labels.txt",
+                            "camera_profiles": {"Feeder": {"mode": "video", "crop": custom_crop}}})
     monkeypatch.setattr(pipeline.classifier, "runtime_available", lambda: True)
     monkeypatch.setattr(pipeline.classifier, "load", lambda *args: None)
-    monkeypatch.setattr(pipeline.classifier, "predict", lambda *args: [{"species": top, "confidence": score}])
+    def predict(frames, crop):
+        assert crop == custom_crop
+        return [{"species": top, "confidence": score}]
+
+    monkeypatch.setattr(pipeline.classifier, "predict", predict)
     pipeline.ingest(video, "threshold")
     pipeline.process(pipeline.store.visits()[0])
     visit = pipeline.store.visits()[0]

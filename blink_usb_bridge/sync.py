@@ -204,7 +204,7 @@ def _format_filename(clip: sm2.Clip, tz: ZoneInfo) -> str:
     return f"{local_ts.strftime('%Y-%m-%d_%H-%M-%S')}_{clip.camera}.mp4"
 
 
-def run(c: cfg.Config, destinations=None, make_thumbnails=True, operations=None) -> int:
+def run(c: cfg.Config, destinations=None, make_thumbnails=True, operations=None, scan_paths=None) -> int:
     """Perform one sync pass. Returns process exit code."""
     if not c.backing_image_path.exists():
         log.error("backing image not found: %s", c.backing_image_path)
@@ -232,6 +232,8 @@ def run(c: cfg.Config, destinations=None, make_thumbnails=True, operations=None)
     try:
         for clip_path in _walk_clips(c.mount_point):
             rel = str(clip_path.relative_to(c.mount_point))
+            if scan_paths is not None:
+                scan_paths.add(rel.replace("\\", "/"))
             stat = _stat(clip_path)
             if stat is None:
                 continue

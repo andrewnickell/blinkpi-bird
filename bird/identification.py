@@ -82,6 +82,10 @@ def accepted_models(visit, visual_threshold=.65, audio_threshold=.8):
 
 
 def identify(visit, visual_threshold=.65, audio_threshold=.8):
+    if visit.get('dismissed'):
+        return {'name': 'No bird identified', 'source': 'manual', 'confidence': None,
+                'grade': 'manual', 'label': 'Marked no bird', 'needs_review': False,
+                'evidence': None, 'disagreement': None}
     visual, visual_detail = _visual_candidate(visit, visual_threshold)
     audio, audio_detail = _audio_candidate(visit, audio_threshold)
     disagreement = None
@@ -109,4 +113,5 @@ def identify(visit, visual_threshold=.65, audio_threshold=.8):
             'source': 'unidentified', 'confidence': None if background else visit.get('confidence'),
             'grade': 'reference' if reference else 'review',
             'label': 'Ready to analyze' if reference else 'No bird identified' if background else 'Needs review',
-            'needs_review': not background, 'evidence': evidence, 'disagreement': disagreement}
+            'needs_review': not background and (visit.get('status') != 'archived' or bool(audio_detail)),
+            'evidence': evidence, 'disagreement': disagreement}

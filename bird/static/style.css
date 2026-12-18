@@ -49,3 +49,24 @@ summary:focus-visible, select:focus-visible {
   outline: 3px solid var(--moss);
   outline-offset: 4px;
 }
+.health-camera {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.health-camera span { color: var(--secondary); }
+#profile-list { display: flex; flex-wrap: wrap; gap: 8px; }
+#detail-still {
+  display: block;
+  width: min(100%, 340px);
+  border-radius: 8px;
+  margin: 12px 0;
+}
+#cleanup-list {
+  padding-inline-start: 24px;
+  color: var(--secondary);
+  font-size: 13px;
+}

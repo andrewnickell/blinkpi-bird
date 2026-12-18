@@ -94,6 +94,7 @@ class Capture:
         self.pipeline = pipeline
         self.settings = pipeline.settings
         self.directory = self.settings.data / "capture"
+        self.buffer_paths = None
         self.image = self.directory / "usb.img"
         self.mount = self.directory / "mount"
         self.marker = self.directory / "installed.json"
@@ -130,6 +131,7 @@ class Capture:
         return bridge_config.load(path)
 
     def sync_once(self):
+        self.buffer_paths = None
         if not self.settings.config.capture_enabled:
             return
         if not self.platform_supported():
@@ -144,10 +146,13 @@ class Capture:
             with capture_lock(self.directory):
                 self.running = True
                 destination = JournalDestination(self.pipeline)
-                result = sync.run(self.config(), destinations=[destination], make_thumbnails=False, operations=USBOperations())
+                paths = set()
+                result = sync.run(self.config(), destinations=[destination], make_thumbnails=False,
+                                  operations=USBOperations(), scan_paths=paths)
                 if result:
                     raise RuntimeError("BlinkPi could not read or archive the USB clips. Check the service log and Blink USB formatting.")
                 self.last_sync = datetime.now(timezone.utc).isoformat()
+                self.buffer_paths = paths
                 self.imported += destination.count
                 self.error = None
         except CaptureBusy:

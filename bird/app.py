@@ -28,6 +28,13 @@ from .library import Library
 from .backups import BackupManager
 
 
+class CameraProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: str = Field(default="", max_length=60)
+    mode: str = Field(default="inherit", pattern="^(inherit|video|audio|both|archive)$")
+    crop: list[float] | None = Field(default=None, min_length=4, max_length=4)
+
+
 class SettingsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=80)
@@ -36,6 +43,9 @@ class SettingsUpdate(BaseModel):
     poll_seconds: int = Field(default=30, ge=10, le=3600)
     confidence_threshold: float = Field(default=0.65, ge=0, le=1)
     crop: list[float] = Field(default=[0, 0, 1, 1], min_length=4, max_length=4)
+    camera_profiles: dict[str, CameraProfile] = Field(default_factory=dict, max_length=100)
+    storage_budget_gb: float = Field(default=10, ge=.1, le=10000)
+    auto_cleanup: bool = False
     live_camera: str = Field(default="", max_length=100)
     auto_update_check: bool = True
     audio_enabled: bool = False
@@ -49,6 +59,13 @@ class SettingsUpdate(BaseModel):
 
 class Correction(BaseModel):
     species: str | None = Field(default=None, max_length=160)
+    no_bird: bool = False
+    heard: bool = False
+
+
+class CleanupApproval(BaseModel):
+    fingerprint: str = Field(pattern="^[0-9a-f]{64}$")
+    confirmed: bool = False
 
 
 class DemoMode(BaseModel):
@@ -104,6 +121,9 @@ def create_app(root=None, start_worker=True):
 
     def decorate(rows):
         for row in rows:
+            row["image_analysis"] = not row["demo"] and settings.config.analyze_camera(row["camera"], "video")
+            row["sound_analysis"] = row["audio_reference"] or (
+                not row["demo"] and settings.config.analyze_camera(row["camera"], "audio"))
             if row['audio_reference']:
                 row['reference'] = {'source_url': SOURCE_URL, 'license_url': LICENSE_URL}
         return rows
@@ -160,16 +180,60 @@ def create_app(root=None, start_worker=True):
         values = asdict(settings.config)
         return {key: values[key] for key in SettingsUpdate.model_fields}
 
+    @app.get("/api/capture/health")
+    def capture_health():
+        rows = active_store().rows("""
+            SELECT camera, MAX(seen_at) AS last_clip, MAX(imported_at) AS last_import,
+                   COUNT(*) AS clips,
+                   SUM(CASE WHEN v.status IN ('queued','processing') THEN 1 ELSE 0 END) AS video_pending,
+                   SUM(CASE WHEN a.status IN ('queued','processing') THEN 1 ELSE 0 END) AS audio_pending
+            FROM visits v LEFT JOIN audio_jobs a ON a.visit_id=v.id
+            GROUP BY camera ORDER BY camera COLLATE NOCASE
+        """)
+        if not settings.config.demo_mode:
+            profiles = settings.config.camera_profiles
+            known = {row["camera"] for row in rows}
+            for camera in sorted(profiles.keys() - known, key=str.casefold):
+                rows.append(dict(camera=camera, last_clip=None, last_import=None, clips=0,
+                                 video_pending=0, audio_pending=0))
+            for row in rows:
+                row["role"] = profiles.get(row["camera"], {}).get("role", "")
+        return {"cameras": rows, "capture": pipeline.capture.status(), "demo": settings.config.demo_mode}
+
+    @app.get("/api/storage")
+    def storage_preview():
+        if settings.config.demo_mode:
+            raise HTTPException(422, "Exit demo mode to manage real clip storage")
+        try:
+            return pipeline.storage.preview()
+        except (ValueError, OSError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/storage/cleanup")
+    def cleanup_storage(body: CleanupApproval):
+        if not body.confirmed:
+            raise HTTPException(422, "Review and confirm the cleanup first")
+        try:
+            with pipeline.activity_lock:
+                return pipeline.storage.cleanup(body.fingerprint)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     @app.put("/api/settings")
     def save_settings(body: SettingsUpdate):
         was_audio_enabled = settings.config.audio_enabled
+        values = body.model_dump()
+        for field in ("camera_profiles", "storage_budget_gb", "auto_cleanup"):
+            if field not in body.model_fields_set:
+                values.pop(field)
         try:
-            settings.save(body.model_dump())
+            settings.save(values)
         except (ValueError, TypeError) as exc:
             raise HTTPException(422, str(exc)) from exc
         pipeline.wake.set()
-        if body.audio_enabled and not was_audio_enabled:
-            pipeline.audio.backfill()
+        if body.audio_enabled and not was_audio_enabled and not settings.config.demo_mode:
+            with pipeline.activity_lock:
+                pipeline.audio.backfill()
         return {"saved": True}
 
     @app.post("/api/audio/queue")
@@ -178,7 +242,8 @@ def create_app(root=None, start_worker=True):
             raise HTTPException(422, "Exit demo mode to analyze audio from real clips")
         if not settings.config.audio_enabled:
             raise HTTPException(422, "Enable clip audio identification in Settings first")
-        return {"queued": pipeline.audio.backfill(retry=True)}
+        with pipeline.activity_lock:
+            return {"queued": pipeline.audio.backfill(retry=True)}
 
     @app.post("/api/demo")
     async def demo_mode(body: DemoMode):
@@ -315,20 +380,25 @@ def create_app(root=None, start_worker=True):
             file.file.close()
 
     def require_visit(identity):
-        if not re.fullmatch(r"[0-9a-f]{64}", identity) or not active_store().rows("SELECT id FROM visits WHERE id=?", (identity,)):
+        rows = active_store().rows("SELECT * FROM visits WHERE id=?", (identity,)) if re.fullmatch(r"[0-9a-f]{64}", identity) else []
+        if not rows:
             raise HTTPException(404, "Visit not found")
+        return rows[0]
 
     @app.patch("/api/visits/{identity}")
     def correct(identity: str, body: Correction):
-        require_visit(identity)
+        visit = require_visit(identity)
         species_name = body.species.strip() if body.species else None
-        if active_store().rows("SELECT source FROM visits WHERE id=?", (identity,))[0]["source"] == REFERENCE_SOURCE:
-            if species_name:
-                active_store().execute('INSERT INTO clip_labels VALUES (?,?) ON CONFLICT(visit_id) DO UPDATE SET species=excluded.species', (identity, species_name))
+        if species_name and body.no_bird:
+            raise HTTPException(422, "Choose a bird name or mark the visit as no bird")
+        with active_store().connect() as db:
+            if species_name and (body.heard or visit["source"] == REFERENCE_SOURCE):
+                db.execute('INSERT INTO clip_labels VALUES (?,?) ON CONFLICT(visit_id) DO UPDATE SET species=excluded.species', (identity, species_name))
+                species_name = None
             else:
-                active_store().execute('DELETE FROM clip_labels WHERE visit_id=?', (identity,))
-            return {'saved': True}
-        active_store().execute("UPDATE visits SET correction=?,reviewed=? WHERE id=?", (species_name or None, int(bool(species_name)), identity))
+                db.execute('DELETE FROM clip_labels WHERE visit_id=?', (identity,))
+            db.execute("UPDATE visits SET correction=?,reviewed=?,dismissed=? WHERE id=?",
+                       (species_name or None, int(bool(species_name) or body.no_bird), int(body.no_bird), identity))
         return {"saved": True}
 
     @app.patch('/api/visits/{identity}/favorite')
@@ -344,7 +414,8 @@ def create_app(root=None, start_worker=True):
     @app.post('/api/backups')
     def create_backup(include_media: bool = True):
         try:
-            result = backups().create(include_media=include_media)
+            with pipeline.activity_lock:
+                result = backups().create(include_media=include_media)
             result.pop('path', None)
             return result
         except (ValueError, OSError) as exc:
@@ -413,36 +484,47 @@ def create_app(root=None, start_worker=True):
 
     @app.post("/api/visits/{identity}/retry")
     def retry(identity: str):
-        require_visit(identity)
+        visit = require_visit(identity)
         if settings.config.demo_mode:
             raise HTTPException(422, "Demo identifications are examples. Exit demo mode to classify real footage.")
-        changed = store.execute("UPDATE visits SET status='queued',error=NULL WHERE id=? AND status NOT IN ('processing','queued')", (identity,))
+        if visit["media_pruned"] or not settings.config.analyze_camera(visit["camera"], "video"):
+            raise HTTPException(422, "This clip has no retained video or image analysis is disabled for its camera")
+        changed = store.execute("UPDATE visits SET status='queued',error=NULL WHERE id=? AND media_pruned=0 AND status NOT IN ('processing','queued')", (identity,))
         return {"queued": bool(changed)}
 
     @app.post("/api/visits/{identity}/audio/retry")
     def retry_audio(identity: str):
-        require_visit(identity)
+        visit = require_visit(identity)
         if settings.config.demo_mode:
             row = demo.store.rows("SELECT source FROM visits WHERE id=?", (identity,))[0]
             if row["source"] != REFERENCE_SOURCE:
                 raise HTTPException(422, "Use the real birdsong reference to try demo audio detection")
             return {"queued": demo.store.enqueue_audio(identity, settings.config.audio_queue_limit, retry=True)}
-        if not settings.config.audio_enabled:
-            raise HTTPException(422, "Enable audio outside demo mode to analyze captured clips")
-        return {"queued": store.enqueue_audio(identity, settings.config.audio_queue_limit, retry=True)}
+        if not settings.config.analyze_camera(visit["camera"], "audio"):
+            raise HTTPException(422, "Enable audio analysis for this camera first")
+        with pipeline.activity_lock:
+            if require_visit(identity)["media_pruned"]:
+                raise HTTPException(422, "The clip video was removed to save space")
+            return {"queued": store.enqueue_audio(identity, settings.config.audio_queue_limit, retry=True)}
 
     @app.post("/api/reclassify")
     def reclassify():
         if settings.config.demo_mode:
             raise HTTPException(422, "Demo identifications are examples; they are not model results")
-        count = store.execute("UPDATE visits SET status='queued',error=NULL WHERE status NOT IN ('processing','queued')")
+        disabled = [camera for camera in settings.config.camera_profiles
+                    if not settings.config.analyze_camera(camera, "video")]
+        excluded = f"AND camera NOT IN ({','.join('?' for _ in disabled)})" if disabled else ""
+        count = store.execute("UPDATE visits SET status='queued',error=NULL WHERE media_pruned=0 "
+                              f"AND status NOT IN ('processing','queued') {excluded}", disabled)
         return {"queued": count}
 
     @app.get("/media/{identity}/{kind}")
     def media(identity: str, kind: str):
-        require_visit(identity)
+        visit = require_visit(identity)
         if kind not in {"clip", "thumb"}:
             raise HTTPException(404)
+        if kind == "clip" and visit["media_pruned"]:
+            raise HTTPException(404, "The clip video was removed to save space")
         media_root = demo.directory if settings.config.demo_mode else settings.data
         path = media_root / ("clips" if kind == "clip" else "thumbs") / (identity + (".mp4" if kind == "clip" else ".jpg"))
         if not path.is_file():

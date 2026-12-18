@@ -5,6 +5,15 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 
+def validate_crop(crop):
+    if not isinstance(crop, list) or len(crop) != 4 or not all(
+        type(x) in (int, float) and 0 <= x <= 1 for x in crop
+    ):
+        raise ValueError("Crop must contain four values between 0 and 1")
+    if crop[0] >= crop[2] or crop[1] >= crop[3]:
+        raise ValueError("Crop must be [left, top, right, bottom]")
+
+
 @dataclass
 class Config:
     name: str = "The backyard"
@@ -15,6 +24,9 @@ class Config:
     poll_seconds: int = 30
     confidence_threshold: float = 0.65
     crop: list[float] = field(default_factory=lambda: [0, 0, 1, 1])
+    camera_profiles: dict = field(default_factory=dict)
+    storage_budget_gb: float = 10
+    auto_cleanup: bool = False
     model_path: str = "models/birds.tflite"
     labels_path: str = "models/labels.txt"
     blink_auth_path: str = "data/blink-auth.json"
@@ -35,10 +47,20 @@ class Config:
             raise ValueError("Polling must be between 10 and 3600 seconds")
         if not 0 <= self.confidence_threshold <= 1:
             raise ValueError("Confidence must be between 0 and 1")
-        if len(self.crop) != 4 or not all(0 <= x <= 1 for x in self.crop):
-            raise ValueError("Crop must contain four values between 0 and 1")
-        if self.crop[0] >= self.crop[2] or self.crop[1] >= self.crop[3]:
-            raise ValueError("Crop must be [left, top, right, bottom]")
+        validate_crop(self.crop)
+        if not isinstance(self.camera_profiles, dict) or len(self.camera_profiles) > 100:
+            raise ValueError("Use up to 100 camera profiles")
+        for camera, profile in self.camera_profiles.items():
+            if not camera.strip() or len(camera) > 100 or not isinstance(profile, dict):
+                raise ValueError("Invalid camera profile")
+            if profile.get("mode") not in {"inherit", "video", "audio", "both", "archive"}:
+                raise ValueError("Invalid camera analysis mode")
+            if not isinstance(profile.get("role", ""), str) or len(profile.get("role", "")) > 60:
+                raise ValueError("Camera role must be at most 60 characters")
+            if profile.get("crop") is not None:
+                validate_crop(profile["crop"])
+        if not 0.1 <= self.storage_budget_gb <= 10000 or not isinstance(self.auto_cleanup, bool):
+            raise ValueError("Set a clip budget between 0.1 and 10000 GB")
         if not isinstance(self.capture_enabled, bool):
             raise ValueError("Capture enabled must be true or false")
         if not isinstance(self.demo_mode, bool) or not isinstance(self.auto_update_check, bool):
@@ -59,6 +81,11 @@ class Config:
         ):
             if not low <= value <= high:
                 raise ValueError(f"{label} must be between {low} and {high}")
+
+    def analyze_camera(self, camera, channel):
+        mode = self.camera_profiles.get(camera, {}).get("mode", "inherit")
+        enabled = mode in {"inherit", "both", channel}
+        return enabled and (channel != "audio" or self.audio_enabled)
 
 
 class Settings:

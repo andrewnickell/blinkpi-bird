@@ -151,8 +151,14 @@ class AudioQueue:
 
     def backfill(self, retry=False):
         count = 0
-        for row in self.store.rows("SELECT id FROM visits WHERE source NOT LIKE 'demo:%' ORDER BY seen_at DESC LIMIT ?", (self.settings.config.audio_queue_limit,)):
+        remaining = self.settings.config.audio_queue_limit
+        for row in self.store.rows("SELECT id, camera FROM visits WHERE source NOT LIKE 'demo:%' AND media_pruned=0 ORDER BY seen_at DESC"):
+            if not self.settings.config.analyze_camera(row["camera"], "audio"):
+                continue
             count += self.store.enqueue_audio(row["id"], self.settings.config.audio_queue_limit, retry=retry)
+            remaining -= 1
+            if not remaining:
+                break
         return count
 
     def step(self):
@@ -161,7 +167,7 @@ class AudioQueue:
             if self.reason in {"disabled", "demo_mode", "low_memory", "video_priority", "live_view"}:
                 self.model.unload()
             return False
-        rows = self.store.rows("""SELECT a.*,v.status AS video_status FROM audio_jobs a JOIN visits v ON v.id=a.visit_id
+        rows = self.store.rows("""SELECT a.*,v.status AS video_status,v.camera FROM audio_jobs a JOIN visits v ON v.id=a.visit_id
             WHERE a.status='queued' ORDER BY v.imported_at LIMIT 1""")
         if not rows:
             self.reason = "idle"
@@ -170,6 +176,9 @@ class AudioQueue:
             return False
         row = rows[0]
         identity = row["visit_id"]
+        if not self.is_demo and not self.settings.config.analyze_camera(row["camera"], "audio"):
+            self.finish(identity, "camera_disabled")
+            return True
         self.running, self.reason = True, "analyzing"
         self.store.execute("UPDATE audio_jobs SET status='processing',error=NULL WHERE visit_id=?", (identity,))
         try:

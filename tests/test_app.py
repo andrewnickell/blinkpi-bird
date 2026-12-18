@@ -53,6 +53,49 @@ def test_correction_collection_and_retry_preserve_model_result(client, app):
     assert app.state.store.visits()[0]["display_species"] == "Blue Jay"
 
 
+def test_review_no_bird_is_reversible_and_heard_confirmation_stays_acoustic(client, app):
+    identity = upload(client).json()["id"]
+    url = f"/api/visits/{identity}"
+    app.state.store.execute("UPDATE visits SET species='Blue Jay',confidence=.9,status='ready'")
+    assert client.patch(url, json={"no_bird": True}, headers=HEADERS).status_code == 200
+    assert client.get(url).json()["display_species"] == "No bird identified"
+    assert client.get("/api/discoveries").json()["discoveries"] == []
+    assert client.patch(url, json={"species": "Eurasian Magpie", "heard": True}, headers=HEADERS).status_code == 200
+    assert client.get(url).json()["display_species"] == "Eurasian Magpie"
+    discoveries = client.get("/api/discoveries").json()["discoveries"]
+    assert {(item["source"], item["name"]) for item in discoveries} == {
+        ("audio", "Eurasian Magpie"), ("visual", "Blue Jay")}
+    client.patch(url, json={"species": None}, headers=HEADERS).raise_for_status()
+    assert client.get(url).json()["display_species"] == "Blue Jay"
+
+
+def test_storage_cleanup_requires_matching_preview_and_protects_pending_favorites_and_usb(client, app):
+    # Use a tiny budget to exercise the real file flow without writing large clips.
+    app.state.settings.config.storage_budget_gb = 15 / 1e9
+    oldest, favorite, pending, buffered = [upload(client, bytes([n]) * 5).json()["id"] for n in range(4)]
+    store = app.state.store
+    store.execute("UPDATE visits SET status='ready',seen_at='2025-01-01T00:00:00+00:00' WHERE id=?", (oldest,))
+    store.execute("UPDATE visits SET status='ready',favorite=1 WHERE id=?", (favorite,))
+    store.execute("UPDATE visits SET status='ready',source='blinkpi:blink/example.mp4' WHERE id=?", (buffered,))
+    app.state.pipeline.capture.buffer_paths = {"blink/example.mp4"}
+
+    plan = client.get("/api/storage").json()
+    assert plan["count"] == 1 and plan["examples"][0]["id"] == oldest
+    assert plan["protected_bytes"] == 15
+    url = "/api/storage/cleanup"
+    approval = {"confirmed": True, "fingerprint": plan["fingerprint"]}
+    assert client.post(url, json=approval | {"confirmed": False}, headers=HEADERS).status_code == 422
+    client.patch(f"/api/visits/{oldest}/favorite", json={"favorite": True}, headers=HEADERS).raise_for_status()
+    assert client.post(url, json=approval, headers=HEADERS).status_code == 422
+    client.patch(f"/api/visits/{oldest}/favorite", json={"favorite": False}, headers=HEADERS).raise_for_status()
+    assert client.post(url, json=approval, headers=HEADERS).json() == {"removed": 1, "skipped": 0}
+    assert client.get(f"/api/visits/{oldest}").json()["clip_url"] is None
+    assert client.get(f"/media/{oldest}/clip").status_code == 404
+    for identity in (favorite, pending, buffered):
+        assert client.get(f"/media/{identity}/clip").status_code == 200
+    assert client.get("/api/capture/health").json()["cameras"][0]["video_pending"] == 1
+
+
 def test_settings_validation_and_atomic_persistence(client, app):
     settings = client.get("/api/settings").json()
     invalid = settings | {"crop": [.8, 0, .2, 1]}

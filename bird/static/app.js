@@ -45,6 +45,8 @@ function go(page) {
     if (element.dataset.page === page) element.setAttribute('aria-current', 'page'); else element.removeAttribute('aria-current');
   }
   if (page === 'settings') {
+    loadCaptureHealth().catch(error => toast(error.message));
+    loadStorage().catch(error => toast(error.message));
     $('#settings-form').inert = true;
     $('#settings-form').setAttribute('aria-busy', 'true');
     loadBackups().catch(error => toast(error.message));
@@ -124,7 +126,7 @@ function renderVisits() {
 function renderLatest() {
   const visit = state.visits[0];
   $('#latest-time').textContent = visit ? date(visit.seen_at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Your front-row seat';
-  $('#latest-content').innerHTML = visit ? `<img class="latest-image" src="${visit.thumb_url || '/static/branch.svg'}" alt="${escape(common(visit.display_species))}"><div class="latest-caption"><div><h3>${escape(common(visit.display_species))}</h3><p>${escape(visit.camera)}</p>${confidenceBadge(visit)}<span class="identification-note">${escape(identificationNote(visit))}</span></div><button class="button primary" id="latest-play">▷ Watch visit</button></div>` : '<div class="empty-latest"><img src="/static/branch.svg" alt="A bird waiting on a branch"><h3>Good things come to those who watch.</h3><p>Your newest visitor will appear here. Start with a clip, or connect your feeder to collect visits automatically.</p><button class="text-button" id="empty-import">Import your first clip ↗</button></div>';
+  $('#latest-content').innerHTML = visit ? `<img class="latest-image" src="${visit.thumb_url || '/static/branch.svg'}" alt="${escape(common(visit.display_species))}"><div class="latest-caption"><div><h3>${escape(common(visit.display_species))}</h3><p>${escape(visit.camera)}</p>${confidenceBadge(visit)}<span class="identification-note">${escape(identificationNote(visit))}</span></div><button class="button primary" id="latest-play">${visit.clip_url ? 'Watch visit' : 'View visit'}</button></div>` : '<div class="empty-latest"><img src="/static/branch.svg" alt="A bird waiting on a branch"><h3>Good things come to those who watch.</h3><p>Your newest visitor will appear here. Start with a clip, or connect your feeder to collect visits automatically.</p><button class="text-button" id="empty-import">Import your first clip ↗</button></div>';
   $('#latest-play')?.addEventListener('click', () => openVisit(visit.id));
   $('#empty-import')?.addEventListener('click', () => $('#upload').click());
 }
@@ -283,13 +285,11 @@ async function openVisit(id) {
   try { if(!visit) visit=await api(`/api/visits/${id}`); } catch(error) { toast(error.message); return; }
   state.selectedVisit=visit;
   state.selected = id;
-  $('#detail-video').src = visit.clip_url;
+  if (visit.clip_url) $('#detail-video').src = visit.clip_url;
   $('#detail-time').textContent = `${date(visit.seen_at, { dateStyle: 'full', timeStyle: 'short' })} · ${visit.camera}`;
   renderDetailIdentification(visit);
   $('#detail-error').textContent = visit.error || '';
   $('#correction-form').hidden = false;
-  $('#retry-clip').hidden = !!visit.demo;
-  $('#predictions').innerHTML = visit.predictions.map(p => `<div class="prediction"><span>${escape(common(p.species))}</span><span>${Math.round(p.confidence * 100)}%</span></div>`).join('');
   $('#correction').value = visit.name_override || visit.correction || (visit.identification?.source !== 'unidentified' ? visit.display_species : '');
   $('#species-options').innerHTML = [...new Set([...visit.predictions.map(p => p.species), ...state.species.map(s => s.name)])].map(name => `<option value="${escape(name)}"></option>`).join('');
   renderAudioEvidence(visit);
@@ -297,6 +297,29 @@ async function openVisit(id) {
 }
 function renderDetailIdentification(visit) {
   state.selectedVisit=visit;
+  const reviewing = needsReview(visit) || !!visit.identification?.disagreement;
+  const still = $('#detail-still');
+  still.hidden = !visit.thumb_url || (!reviewing && !!visit.clip_url);
+  if (visit.thumb_url && still.getAttribute('src') !== visit.thumb_url) still.src = visit.thumb_url;
+  $('#detail-video').hidden = !visit.clip_url;
+  if (!visit.clip_url && !$('#detail-video').paused) $('#detail-video').pause();
+  $('#pruned-notice').hidden = !visit.media_pruned;
+  $('#retry-clip').hidden = !visit.clip_url || !visit.image_analysis;
+  const guesses = visit.predictions.filter(p => !['background', '__background__', 'unknown'].includes(p.species.toLowerCase()));
+  const predictions = guesses.slice(0, 3).map(p =>
+    `<div class="prediction"><span>${escape(common(p.species))}</span><span>${Math.round(p.confidence * 100)}%</span></div>`
+  ).join('');
+  if ($('#predictions').innerHTML !== predictions) $('#predictions').innerHTML = predictions;
+  const heard = [...(visit.audio?.detections || [])].sort((a, b) => b.confidence - a.confidence)[0];
+  const guess = guesses[0] || heard;
+  const confirm = $('#confirm-guess');
+  confirm.hidden = !reviewing || !guess;
+  if (guess) {
+    confirm.dataset.species = guess.species;
+    confirm.dataset.heard = String(guess === heard);
+    confirm.textContent = `Confirm ${common(guess.species)}${guess === heard ? ' (heard)' : ''}`;
+  }
+  $('#mark-no-bird').hidden = !!visit.dismissed;
   const evidence=visit.identification?.evidence;
   $('#evidence-detail').textContent=!evidence?'Your identification takes priority.':evidence.legacy?'This result predates agreement tracking. Analyze again to collect supporting evidence.':evidence.reason || (evidence.single_window?'One very strong audio window (at least 95%).':`${evidence.support} agreeing ${evidence.source==='audio'?'audio windows':'frames'} out of ${evidence.total} analyzed.`);
   const disagreement=visit.identification?.disagreement;
@@ -310,9 +333,10 @@ function renderDetailIdentification(visit) {
 function renderAudioEvidence(visit) {
   const audio = visit.audio;
   $('#detail-audio-status').textContent = visit.demo && !visit.audio_reference ? 'Illustrated demo clips contain no sound.' : audio ? `${audioLabels[audio.status] || audio.status}${audio.analyzed_seconds ? ` · ${audio.analyzed_seconds.toFixed(1)} seconds analyzed` : ''}${audio.error ? ` · ${audio.error}` : ''}${audio.status === 'ready' && !audio.detections.length ? ' · No bird sounds above your confidence threshold.' : ''}` : visit.audio_reference ? 'Real reference audio, with a waveform cover. Play it, then run BirdNET below to calculate a fresh identification.' : 'Audio has not been queued. Enable clip audio identification in Settings.';
-  $('#audio-detections').innerHTML = (audio?.detections || []).map(d => `<button class="heard-detection" data-seek="${Number(d.start_seconds)}"><span>${escape(common(d.species))}<small>${Number(d.start_seconds).toFixed(1)}–${Number(d.end_seconds).toFixed(1)} seconds · play this moment</small></span><span>${Math.round(d.confidence * 100)}%</span></button>`).join('');
+  $('#audio-detections').innerHTML = (audio?.detections || []).map(d => `<button class="heard-detection" data-seek="${Number(d.start_seconds)}"><span>${escape(common(d.species))}<small>${Number(d.start_seconds).toFixed(1)}–${Number(d.end_seconds).toFixed(1)} seconds${visit.clip_url ? ' · play this moment' : ''}</small></span><span>${Math.round(d.confidence * 100)}%</span></button>`).join('');
   $('#audio-detections').querySelectorAll('[data-seek]').forEach(button => button.addEventListener('click', () => { $('#detail-video').currentTime = Number(button.dataset.seek); $('#detail-video').play().catch(error => toast(error.message)); }));
-  $('#retry-audio').hidden = visit.demo ? !visit.audio_reference : !state.status.audio.enabled;
+  if (!visit.clip_url) $('#audio-detections').querySelectorAll('[data-seek]').forEach(button => { button.disabled = true; });
+  $('#retry-audio').hidden = !visit.clip_url || !visit.sound_analysis;
   $('#retry-audio').textContent = visit.audio_reference ? 'Run BirdNET on this clip' : 'Analyze clip audio again';
   $('#retry-audio').disabled = ['queued', 'processing'].includes(audio?.status);
   let credit = $('#reference-credit');
@@ -323,7 +347,23 @@ function renderAudioEvidence(visit) {
 $('#close-dialog').addEventListener('click', () => $('#visit-dialog').close());
 $('#visit-dialog').addEventListener('close', () => { $('#detail-video').pause(); $('#detail-video').removeAttribute('src'); $('#detail-video').load(); state.selected = null; });
 $('#correction-form').addEventListener('submit', event => { event.preventDefault(); const name = $('#correction').value.trim(); if (!name) { toast('Enter a species name, or choose “Use model result”.'); return; } saveCorrection(name); });
-async function saveCorrection(species) { await action($('#correction-form button[type=submit]'), async () => { await api(`/api/visits/${state.selected}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ species }) }); $('#visit-dialog').close(); toast(species ? 'Identification saved in your visitor book.' : 'Using the model’s identification again.'); await refresh(); }); }
+async function saveCorrection(species, { noBird = false, heard = false, button = $('#correction-form button[type=submit]') } = {}) {
+  await action(button, async () => {
+    await api(`/api/visits/${state.selected}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ species, no_bird: noBird, heard })
+    });
+    $('#visit-dialog').close();
+    toast(noBird ? 'Visit marked as no bird.' : species ? 'Identification saved.' : 'Using the model result again.');
+    await refresh();
+  });
+}
+$('#confirm-guess').addEventListener('click', event => {
+  const button = event.currentTarget;
+  saveCorrection(button.dataset.species, { heard: button.dataset.heard === 'true', button });
+});
+$('#mark-no-bird').addEventListener('click', event => saveCorrection(null, { noBird: true, button: event.currentTarget }));
+$('#change-guess').addEventListener('click', () => { $('#correction').focus(); $('#correction').select(); });
 $('#clear-correction').addEventListener('click', () => saveCorrection(null));
 $('#retry-clip').addEventListener('click', () => action($('#retry-clip'), async () => { await api(`/api/visits/${state.selected}/retry`, { method: 'POST' }); $('#visit-dialog').close(); toast('Clip queued for another look.'); await refresh(); }));
 $('#retry-audio').addEventListener('click', () => action($('#retry-audio'), async () => { const result = await api(`/api/visits/${state.selected}/audio/retry`, { method: 'POST' }); toast(result.queued ? 'Audio queued. Results will appear here as BirdNET listens.' : 'Audio is already queued, or the queue is full.'); await refresh(); }));
@@ -336,10 +376,135 @@ $('#upload').addEventListener('change', async event => {
   toast('Adding your clip to the visitor book…');
   try { await api('/api/import', { method: 'POST', body: form }); toast('Clip imported. We’ll prepare it in the background.'); await refresh(); } catch (error) { toast(error.message); } finally { event.target.value = ''; $('.upload-label').removeAttribute('aria-busy'); }
 });
+let cameraProfiles = new Map();
+const cropInputs = ['left', 'top', 'right', 'bottom'].map(edge => $('#profile-' + edge));
+
+function showCameraProfile() {
+  const name = $('#profile-camera').value.trim();
+  const profile = cameraProfiles.get(name);
+  $('#profile-role').value = profile?.role || '';
+  $('#profile-mode').value = profile?.mode || 'inherit';
+  $('#profile-custom-crop').checked = !!profile?.crop;
+  $('#profile-crop').hidden = !profile?.crop;
+  cropInputs.forEach((input, index) => { input.value = (profile?.crop || [0, 0, 1, 1])[index]; });
+  $('#remove-profile').disabled = !profile;
+}
+
+function renderProfileList() {
+  const list = $('#profile-list');
+  list.replaceChildren();
+  for (const [name, profile] of cameraProfiles) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button secondary';
+    button.textContent = profile.role ? `${name} · ${profile.role}` : name;
+    button.addEventListener('click', () => {
+      $('#profile-camera').value = name;
+      showCameraProfile();
+    });
+    list.append(button);
+  }
+}
+
+$('#profile-camera').addEventListener('change', showCameraProfile);
+$('#profile-custom-crop').addEventListener('change', event => { $('#profile-crop').hidden = !event.target.checked; });
+$('#stage-profile').addEventListener('click', () => {
+  const name = $('#profile-camera').value.trim();
+  if (!name) { $('#profile-camera').focus(); toast('Enter a camera name first.'); return; }
+  let crop = null;
+  if ($('#profile-custom-crop').checked) {
+    crop = cropInputs.map(input => input.valueAsNumber);
+    const [left, top, right, bottom] = crop;
+    if (!crop.every(value => value >= 0 && value <= 1) || left >= right || top >= bottom) {
+      toast('Use crop coordinates between 0 and 1 with left before right and top before bottom.');
+      return;
+    }
+  }
+  cameraProfiles.set(name, { role: $('#profile-role').value.trim(), mode: $('#profile-mode').value, crop });
+  showCameraProfile();
+  renderProfileList();
+  $('#profile-status').textContent = 'Profile applied to this form. Save settings to use it.';
+});
+$('#remove-profile').addEventListener('click', () => {
+  cameraProfiles.delete($('#profile-camera').value.trim());
+  showCameraProfile();
+  renderProfileList();
+  $('#profile-status').textContent = 'Profile removed from this form. Save settings to use the global defaults.';
+});
+
+async function loadCaptureHealth() {
+  const health = await api('/api/capture/health');
+  const capture = health.capture;
+  let status = health.demo ? 'Sample camera activity' : $('#capture-title').textContent;
+  if (!health.demo && capture.last_sync) {
+    status += ` · Last successful USB check ${date(capture.last_sync)}`;
+  }
+  if (!health.demo && capture.error) status += ` · ${capture.error}`;
+  $('#health-status').textContent = status;
+  $('#health-cameras').innerHTML = health.cameras.length ? health.cameras.map(camera => {
+    const latest = camera.last_clip ? `Last clip ${date(camera.last_clip)}` : 'Waiting for first clip';
+    return `<div class="health-camera"><strong>${escape(camera.camera)}${camera.role ? ` · ${escape(camera.role)}` : ''}</strong>
+      <span>${escape(latest)}</span><span>${camera.video_pending} video · ${camera.audio_pending} audio pending</span></div>`;
+  }).join('') : '<p class="small muted">Cameras appear here after their first clip arrives.</p>';
+  if (!health.demo) {
+    $('#journal-camera-options').innerHTML = health.cameras.map(camera =>
+      `<option value="${escape(camera.camera)}"></option>`
+    ).join('');
+  }
+}
+
+const storageSize = bytes => bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
+async function loadStorage() {
+  const disabled = !!state.status?.demo_mode;
+  $('#preview-cleanup').disabled = disabled;
+  if (disabled) {
+    $('#storage-status').textContent = 'Exit demo mode to view real clip storage.';
+    return;
+  }
+  const storage = await api('/api/storage');
+  $('#storage-status').textContent = `${storageSize(storage.bytes)} of ${storageSize(storage.budget_bytes)} used · ${storageSize(storage.protected_bytes)} protected · ${storageSize(storage.free_bytes)} free on disk`;
+  return storage;
+}
+
+let cleanupPreview;
+$('#preview-cleanup').addEventListener('click', () => action($('#preview-cleanup'), async () => {
+  cleanupPreview = await loadStorage();
+  if (!cleanupPreview) return;
+  const { count, reclaim_bytes, over_after_bytes, examples } = cleanupPreview;
+  const remaining = over_after_bytes ? ` Protected videos will leave the journal ${storageSize(over_after_bytes)} over budget.` : '';
+  $('#cleanup-summary').textContent = count
+    ? `Remove ${count} oldest eligible videos and reclaim ${storageSize(reclaim_bytes)}.${remaining}`
+    : `There are no eligible videos to remove at the saved budget.${remaining}`;
+  $('#cleanup-list').innerHTML = examples.map(clip => `<li>${escape(clip.camera)} · ${escape(date(clip.seen_at))} · ${storageSize(clip.bytes)}</li>`).join('');
+  const extra = count - examples.length;
+  if (extra > 0) {
+    const item = document.createElement('li');
+    item.textContent = `And ${extra} more`;
+    $('#cleanup-list').append(item);
+  }
+  $('#confirm-cleanup').disabled = !count;
+  $('#cleanup-dialog').showModal();
+}));
+$('#cancel-cleanup').addEventListener('click', () => $('#cleanup-dialog').close());
+$('#confirm-cleanup').addEventListener('click', () => action($('#confirm-cleanup'), async () => {
+  const result = await api('/api/storage/cleanup', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirmed: true, fingerprint: cleanupPreview.fingerprint })
+  });
+  $('#cleanup-dialog').close();
+  toast(`Removed ${result.removed} videos.${result.skipped ? ` Skipped ${result.skipped} unavailable files.` : ''}`);
+  await loadStorage();
+  await refresh();
+}));
+
 async function loadSettings() {
   const settings = await api('/api/settings');
   const form = $('#settings-form');
-  for (const [key, value] of Object.entries(settings)) { if (key === 'crop') value.forEach((n, i) => form.elements[`crop${i}`].value = n); else if (['capture_enabled', 'auto_update_check', 'audio_enabled'].includes(key)) form.elements[key].checked = value; else if (form.elements[key]) form.elements[key].value = value; }
+  for (const [key, value] of Object.entries(settings)) { if (key === 'crop') value.forEach((n, i) => form.elements[`crop${i}`].value = n); else if (['capture_enabled', 'auto_update_check', 'audio_enabled', 'auto_cleanup'].includes(key)) form.elements[key].checked = value; else if (form.elements[key]) form.elements[key].value = value; }
+  cameraProfiles = new Map(Object.entries(settings.camera_profiles));
+  showCameraProfile();
+  renderProfileList();
+  $('#profile-status').textContent = '';
 }
 $('#settings-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -351,10 +516,16 @@ $('#settings-form').addEventListener('submit', event => {
     values.capture_enabled = event.target.elements.capture_enabled.checked;
     values.auto_update_check = event.target.elements.auto_update_check.checked;
     values.audio_enabled = event.target.elements.audio_enabled.checked;
+    values.auto_cleanup = event.target.elements.auto_cleanup.checked;
+    values.storage_budget_gb = Number(values.storage_budget_gb);
+    values.camera_profiles = Object.fromEntries(cameraProfiles);
     for (const key of ['audio_confidence_threshold', 'audio_max_seconds', 'audio_max_cpu_percent', 'audio_min_free_mb', 'audio_max_temperature', 'audio_queue_limit']) values[key] = Number(values[key]);
     values.usb_retention_days = Number(values.usb_retention_days);
     await api('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
-    toast('Settings saved. Your feeder is ready for its next visitor.'); await refresh();
+    $('#profile-status').textContent = '';
+    toast('Settings saved.');
+    await refresh();
+    await Promise.all([loadCaptureHealth(), loadStorage()]);
   });
 });
 $('#reclassify').addEventListener('click', () => action($('#reclassify'), async () => { const result = await api('/api/reclassify', { method: 'POST' }); toast(`${result.queued} clips queued. Your identifications are preserved.`); await refresh(); }));
@@ -408,6 +579,7 @@ $('#confirm-update').addEventListener('click', () => action($('#confirm-update')
   $('#update-dialog').close(); toast('Update approved. Installing and restarting your journal…');
 }));
 let refreshing = false;
+let lastHealthRefresh = 0;
 let connectionFailed = false;
 $('#toggle-favorite').addEventListener('click',()=>action($('#toggle-favorite'),async()=>{
   const visit=state.selectedVisit;
@@ -500,6 +672,10 @@ async function refresh() {
     if (signature !== state.signature) { state.signature = signature; renderLatest(); renderVisits(); renderCollection(); }
     await Promise.all([loadLibrary(), loadRecap(), loadDiscoveries()]);
     renderStatus();
+    if (state.page === 'settings' && Date.now() - lastHealthRefresh > 10000) {
+      lastHealthRefresh = Date.now();
+      loadCaptureHealth().catch(error => { $('#health-status').textContent = error.message; });
+    }
     renderUpdates();
     if (state.selected) {
       const visit = await api(`/api/visits/${state.selected}`);

@@ -36,6 +36,8 @@ class Store:
             """)
             for table, column, declaration in (
                 ('visits', 'favorite', 'INTEGER NOT NULL DEFAULT 0'),
+                ('visits', 'dismissed', 'INTEGER NOT NULL DEFAULT 0'),
+                ('visits', 'media_pruned', 'INTEGER NOT NULL DEFAULT 0'),
                 ('visits', 'evidence', "TEXT NOT NULL DEFAULT '{}'"),
                 ('audio_jobs', 'evidence', "TEXT NOT NULL DEFAULT '{}'"),
             ):
@@ -98,7 +100,7 @@ class Store:
             row["display_species"] = row["correction"] or row["species"] or ("No bird identified" if row["status"] == "no_bird" else "Unidentified visitor")
             if row["audio_reference"]:
                 row["display_species"] = "Birdsong listening test"
-            row["clip_url"] = f"/media/{row['id']}/clip"
+            row["clip_url"] = None if row["media_pruned"] else f"/media/{row['id']}/clip"
             row["thumb_url"] = f"/media/{row['id']}/thumb" if row["thumb"] else None
         placeholders = ','.join('?' for _ in rows)
         identities = tuple(row['id'] for row in rows)
