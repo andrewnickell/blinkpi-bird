@@ -85,6 +85,43 @@ def test_no_fake_visits_and_live_setup_is_explicit(client):
     assert client.get("/api/status").json()["live"]["state"] == "idle"
 
 
+def test_live_camera_discovery_and_selection(client, app, monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    live = app.state.live
+    auth = app.state.settings.resolve(app.state.settings.config.blink_auth_path)
+    assert client.post("/api/live/cameras", headers=HEADERS).status_code == 422
+    auth.write_text("{}", encoding="utf-8")
+    app.state.settings.save({"live_camera": "Feeder"})
+
+    @asynccontextmanager
+    async def connect():
+        blink = SimpleNamespace(cameras={"Feeder": object(), "Side yard": object()})
+        live.cameras = list(blink.cameras)
+        yield blink
+
+    selected = []
+
+    async def run(camera):
+        selected.append(camera)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(live, "connect", connect)
+    monkeypatch.setattr(live, "run", run)
+    monkeypatch.setattr("bird.app.shutil.which", lambda _: "ffmpeg")
+    assert client.post("/api/live/cameras", headers=HEADERS).json()["cameras"] == ["Feeder", "Side yard"]
+    response = client.post("/api/live/start", headers=HEADERS, json={"camera": "Side yard"})
+    assert response.status_code == 200
+    assert response.json()["camera"] == "Side yard"
+    assert response.json()["default_camera"] == "Feeder"
+    assert selected == ["Side yard"]
+    assert client.post("/api/live/start", headers=HEADERS, json={"camera": "Feeder"}).status_code == 422
+    assert client.post("/api/live/stop", headers=HEADERS).status_code == 200
+    assert client.get("/api/settings").json()["live_camera"] == "Feeder"
+
+
 def test_summary_includes_visits_beyond_display_limit(client, app):
     from bird.pipeline import now
     for number in range(205):

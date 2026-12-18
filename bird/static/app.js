@@ -66,6 +66,14 @@ const localDay = (value = new Date()) => `${value.getFullYear()}-${String(value.
 $('#recap-date').value = localDay();
 let searchTimer, libraryRequest = 0;
 function libraryPath() {
+  const count = [
+    $('#filter-modality').value !== 'all', $('#filter-species').value.trim(),
+    $('#filter-camera').value, state.filter !== 'today' && $('#filter-from').value,
+    state.filter !== 'today' && $('#filter-to').value, $('#filter-favorites').checked,
+    $('#filter-sort').value !== 'newest'
+  ].filter(Boolean).length;
+  $('#active-filter-count').hidden = count === 0;
+  $('#active-filter-count').textContent = `${count} active`;
   const params = new URLSearchParams({search: $('#search').value, modality: $('#filter-modality').value,
     species: $('#filter-species').value, camera: $('#filter-camera').value,
     date_from: state.filter === 'today' ? localDay() : $('#filter-from').value,
@@ -127,6 +135,7 @@ function renderCollection() {
   }).join('') : '<div class="empty-state"><h3>A collection waiting to take flight.</h3><p>Identified birds appear here as clips are classified. You can name a visitor yourself, too.</p></div>';
   document.querySelectorAll('[data-species]').forEach(button => button.addEventListener('click', () => {
     $('#filter-species').value = button.dataset.species;
+    $('#advanced-filters').open = true;
     document.querySelector('[data-filter="all"]').click();
     go('journal');
     $('.visits-section').scrollIntoView({ behavior: 'instant' });
@@ -182,9 +191,56 @@ function renderAudioStatus(audio) {
   $('#queue-audio').disabled = !audio.enabled || state.status.demo_mode;
 }
 let liveTimer;
+let selectedCamera = '';
+let cameraRequest = false;
+
+function renderCameraOptions(live) {
+  const active = ['connecting', 'streaming'].includes(live.state);
+  const picker = $('#live-camera');
+  const cameras = new Set(live.cameras || []);
+  if (live.camera) cameras.add(live.camera);
+  if (live.default_camera) cameras.add(live.default_camera);
+  if (selectedCamera) cameras.add(selectedCamera);
+  const options = [...cameras].map(name => `<option value="${escape(name)}">${escape(name)}</option>`).join('');
+  const defaultLabel = live.default_camera ? `Default (${live.default_camera})` : 'First available camera';
+  const markup = `<option value="">${escape(defaultLabel)}</option>${options}`;
+  if (picker.innerHTML !== markup) picker.innerHTML = markup;
+  picker.value = active ? (live.camera || '') : selectedCamera;
+  picker.disabled = active || cameraRequest;
+  $('#live-camera-controls').hidden = !!live.is_demo || !live.configured;
+  const refresh = $('#refresh-cameras');
+  refresh.disabled = active || cameraRequest;
+  refresh.textContent = live.cameras?.length ? 'Refresh cameras' : 'Load Blink cameras';
+  $('#refresh-settings-cameras').disabled = !!live.is_demo || !live.configured || active || cameraRequest;
+  $('#blink-camera-options').innerHTML = (live.cameras || []).map(name => `<option value="${escape(name)}"></option>`).join('');
+}
+
+$('#live-camera').addEventListener('change', event => { selectedCamera = event.target.value; });
+for (const id of ['refresh-cameras', 'refresh-settings-cameras']) {
+  $('#' + id).addEventListener('click', async () => {
+    cameraRequest = true;
+    renderCameraOptions(state.status.live);
+    try {
+      const result = await api('/api/live/cameras', { method: 'POST' });
+      if (!state.status.live.is_demo) {
+        state.status.live.cameras = result.cameras;
+        if (!result.cameras.includes(selectedCamera)) selectedCamera = '';
+        if (!result.cameras.length) toast('No cameras found on your Blink account.');
+      }
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      cameraRequest = false;
+      renderLive(state.status.live);
+    }
+  });
+}
+
 function renderLive(live) {
   const active = ['connecting', 'streaming'].includes(live.state);
+  renderCameraOptions(live);
   $('#start-live').hidden = active;
+  $('#start-live').disabled = cameraRequest;
   $('#stop-live').hidden = !active;
   $('#start-live').textContent = live.is_demo ? 'Play demo feeder ▷' : 'Open live view ↗';
   $('#live-note').textContent = live.is_demo ? 'Illustrated sample playback. No camera, Blink login, or inference required.' : 'Requires Blink sign-in and internet. Sessions last up to 90 seconds.';
@@ -198,7 +254,10 @@ function renderLive(live) {
   }
   if ($('#demo-video')) $('#live-window').innerHTML = '<img src="/static/branch.svg" alt="A bird perched on a branch" class="branch-art">';
   $('#live-badge').textContent = live.state === 'streaming' ? '● LIVE' : live.state === 'connecting' ? 'CONNECTING' : 'ON DEMAND';
-  $('#live-description').textContent = live.error || (live.state === 'connecting' ? 'Waking up your camera. This can take a moment…' : live.state === 'streaming' ? 'A live moment from your feeder. Stop watching when you’re done.' : 'Start a short live session through Blink. Your bird journal keeps collecting clips separately.');
+  $('#live-description').textContent = live.error || (live.state === 'connecting'
+    ? `Connecting to ${live.camera || 'your Blink camera'}…`
+    : live.state === 'streaming' ? `Watching ${live.camera || 'your Blink camera'}.`
+    : 'Start a short live session through Blink.');
   if (live.state === 'streaming' && !liveTimer) {
     $('#live-window').innerHTML = '<img class="live-frame" id="live-frame" alt="Live view from your Blink camera">';
     const tick = () => { const img = $('#live-frame'); if (img) img.src = `/api/live/frame?t=${Date.now()}`; };
@@ -208,8 +267,17 @@ function renderLive(live) {
     $('#live-window').innerHTML = '<img src="/static/branch.svg" alt="A bird perched on a branch" class="branch-art">';
   }
 }
-$('#start-live').addEventListener('click', () => action($('#start-live'), async () => { const live = await api('/api/live/start', { method: 'POST' }); renderLive(live); }));
-$('#stop-live').addEventListener('click', () => action($('#stop-live'), async () => renderLive(await api('/api/live/stop', { method: 'POST' }))));
+$('#start-live').addEventListener('click', () => action($('#start-live'), async () => {
+  state.status.live = await api('/api/live/start', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ camera: selectedCamera })
+  });
+  renderLive(state.status.live);
+}));
+$('#stop-live').addEventListener('click', () => action($('#stop-live'), async () => {
+  state.status.live = await api('/api/live/stop', { method: 'POST' });
+  renderLive(state.status.live);
+}));
 async function openVisit(id) {
   let visit = [...state.visits,...state.library.visits,...(state.recap.highlights||[])].find(v=>v.id===id);
   try { if(!visit) visit=await api(`/api/visits/${id}`); } catch(error) { toast(error.message); return; }

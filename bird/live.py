@@ -20,22 +20,31 @@ class LiveView:
         self.error = None
         self.state = "idle"
         self.last_start = 0
+        self.camera = ""
+        self.cameras = []
+        self.camera_lock = asyncio.Lock()
 
     def status(self):
-        return {"state": self.state, "error": self.error, "camera": self.settings.config.live_camera,
+        return {"state": self.state, "error": self.error, "camera": self.camera,
+                "default_camera": self.settings.config.live_camera, "cameras": self.cameras,
                 "configured": self.settings.resolve(self.settings.config.blink_auth_path).exists(),
                 "has_frame": self.frame is not None}
 
-    def start(self):
+    def start(self, camera=""):
+        if self.camera_lock.locked():
+            raise ValueError("Wait for the camera list to finish loading")
         if self.task and not self.task.done():
+            if camera and camera != self.camera:
+                raise ValueError("Stop the current live session before choosing another camera")
             return
         if time.monotonic() - self.last_start < 60:
             raise ValueError("Please wait a minute between live-view sessions")
         if not self.settings.resolve(self.settings.config.blink_auth_path).exists():
             raise ValueError("Run blinkpi-bird login on the Pi to connect your Blink account")
         self.last_start = time.monotonic()
+        self.camera = camera or self.settings.config.live_camera
         self.frame, self.error, self.state = None, None, "connecting"
-        self.task = asyncio.create_task(self.run())
+        self.task = asyncio.create_task(self.run(self.camera))
 
     async def stop(self):
         if self.task and not self.task.done():
@@ -45,23 +54,43 @@ class LiveView:
         self.frame = None
         self.state = "idle"
 
-    async def run(self):
+    @contextlib.asynccontextmanager
+    async def connect(self):
+        from aiohttp import ClientSession
+        from blinkpy.blinkpy import Blink
+        from blinkpy.auth import Auth
+        async with ClientSession() as session:
+            blink = Blink(session=session)
+            auth_path = self.settings.resolve(self.settings.config.blink_auth_path)
+            blink.auth = Auth(json.loads(auth_path.read_text(encoding="utf-8")), no_prompt=True)
+            await blink.start()
+            self.cameras = sorted(blink.cameras, key=str.casefold)
+            yield blink
+
+    async def discover(self):
+        if not self.status()["configured"]:
+            raise ValueError("Run blinkpi-bird login on the Pi to connect your Blink account")
+        if self.state in {"connecting", "streaming"} or self.camera_lock.locked():
+            raise ValueError("Camera discovery is busy or a live session is open")
+        async with self.camera_lock:
+            try:
+                async with asyncio.timeout(20), self.connect():
+                    return self.cameras
+            except Exception as exc:
+                log.exception("Blink camera discovery failed")
+                raise ValueError("Could not load cameras. Check your Blink sign-in and internet connection.") from exc
+
+    async def run(self, camera_name):
         process = None
         feed_task = None
         try:
-            from aiohttp import ClientSession
-            from blinkpy.blinkpy import Blink
-            from blinkpy.auth import Auth
-            async with asyncio.timeout(90), ClientSession() as session:
-                blink = Blink(session=session)
-                auth_path = self.settings.resolve(self.settings.config.blink_auth_path)
-                blink.auth = Auth(json.loads(auth_path.read_text()), no_prompt=True)
-                await blink.start()
-                camera_name = self.settings.config.live_camera
+            async with asyncio.timeout(90), self.connect() as blink:
                 if not camera_name and blink.cameras:
                     camera_name = next(iter(blink.cameras))
                 if camera_name not in blink.cameras:
-                    raise ValueError("Choose a valid Blink camera in Settings")
+                    self.error = "Camera unavailable. Refresh the camera list and select a camera."
+                    return
+                self.camera = camera_name
                 camera = blink.cameras[camera_name]
                 if not hasattr(camera, "liveview"):
                     raise RuntimeError("Install blinkpy 0.26 or newer for live-view support")

@@ -155,7 +155,7 @@ On the Pi, sign in locally:
 
 The library prompts for Blink credentials and any two-factor code in the terminal. The saved `data/blink-auth.json` contains sensitive account/session information, may contain credentials, is ignored by Git, and is owner-only on Linux. Protect the Pi and backups.
 
-The command lists cameras and selects the first. Restart the app after login; choose another exact camera name in Settings if needed. **Open live view** starts a short cloud session, shared among viewers. It stops after 90 seconds; starts must be at least 60 seconds apart. **Stop watching** ends it sooner. Closing a tab may leave the session running until its limit. No live audio, recording, or automatic reconnection yet.
+Restart the app after login. Choose **Load Blink cameras** on the live panel, pick a camera, and select **Open live view**. To change what the panel opens by default, set **Default live camera** in Settings. The live panel choice applies to the current page. One cloud session is shared among viewers and stops after 90 seconds. To switch cameras, stop the current session and wait until 60 seconds have passed since it started. Closing a tab may leave the session running until its limit.
 
 Actual camera support and latency still need testing. The unofficial Blink API can change. Local classification does not use this cloud connection.
 

@@ -14,7 +14,8 @@ def test_live_requires_login_and_enforces_session_interval(tmp_path):
             live.start()
         settings.resolve(settings.config.blink_auth_path).write_text('{}')
         cancelled = asyncio.Event()
-        async def fake_session():
+        async def fake_session(camera):
+            assert camera == ""
             try:
                 await asyncio.Event().wait()
             finally:

@@ -66,6 +66,10 @@ class FavoriteUpdate(BaseModel):
     favorite: bool
 
 
+class LiveStart(BaseModel):
+    camera: str = Field(default="", max_length=100)
+
+
 class RestoreApproval(BaseModel):
     upload_id: str
     fingerprint: str
@@ -445,8 +449,17 @@ def create_app(root=None, start_worker=True):
             raise HTTPException(404)
         return FileResponse(path, media_type="video/mp4" if kind == "clip" else "image/jpeg")
 
+    @app.post("/api/live/cameras")
+    async def discover_cameras():
+        if settings.config.demo_mode:
+            return {"cameras": ["Demo feeder"]}
+        try:
+            return {"cameras": await live.discover()}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     @app.post("/api/live/start")
-    async def start_live():
+    async def start_live(body: LiveStart | None = None):
         if settings.config.demo_mode:
             if not demo.live_status()["clip_url"]:
                 raise HTTPException(422, "Install FFmpeg to play the sample feeder video")
@@ -455,7 +468,7 @@ def create_app(root=None, start_worker=True):
         if not shutil.which("ffmpeg"):
             raise HTTPException(422, "Install FFmpeg to use live view")
         try:
-            live.start()
+            live.start(body.camera if body else "")
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         return live.status()
