@@ -43,7 +43,11 @@ def test_real_demo_clip_has_audio_and_no_seeded_result(app):
         info = subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', str(clip)])
         assert b'aac' in info
         assert client.get(row['clip_url']).status_code == 200
-        assert client.patch(f'/api/visits/{REFERENCE_ID}', json={'species': 'A visual guess'}, headers=HEADERS).status_code == 422
+        assert client.patch(f'/api/visits/{REFERENCE_ID}', json={'species': 'My bird label'}, headers=HEADERS).status_code == 200
+        renamed = next(v for v in client.get('/api/visits').json()['visits'] if v['id'] == REFERENCE_ID)
+        assert renamed['display_species'] == 'My bird label' and renamed['species'] is None
+        assert renamed['identification']['source'] == 'manual'
+        client.patch(f'/api/visits/{REFERENCE_ID}', json={'species': None}, headers=HEADERS)
         assert app.state.store.visits() == []
         client.post('/api/demo/audio/sample', headers=HEADERS)
         assert len(client.get('/api/visits').json()['visits']) == 7

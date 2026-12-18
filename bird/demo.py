@@ -85,6 +85,7 @@ class Demo:
             templates.append((thumb, video))
         if reset:
             self.store.execute("DELETE FROM audio_jobs")
+            self.store.execute("DELETE FROM clip_labels")
             self.store.execute("DELETE FROM visits")
         current = datetime.now(timezone.utc)
         for index, minutes in enumerate((12, 38, 84, 175, 310, 1520)):

@@ -5,8 +5,23 @@ const common = (name) => name?.match(/\(([^)]+)\)$/)?.[1] || name || 'Unidentifi
 const date = (value, opts = {}) => new Date(value).toLocaleString(undefined, opts);
 const time = (value) => date(value, { hour: 'numeric', minute: '2-digit' });
 const isToday = (value) => new Date(value).toDateString() === new Date().toDateString();
-const needsReview = (visit) => !visit.reviewed && visit.status !== 'no_bird' && (!visit.species || visit.status !== 'ready');
-const statusLabel = (visit) => visit.audio_reference ? 'Real birdsong · run BirdNET to identify it' : visit.demo ? (visit.reviewed ? 'Your demo identification' : 'Demo identification · example only') : visit.reviewed ? 'Identified by you' : ({ queued: 'Waiting to classify', processing: 'Taking a closer look…', needs_model: 'Model setup needed', no_bird: 'Model suggests background', error: 'Processing needs attention' }[visit.status] || (visit.species ? `${Math.round(visit.confidence * 100)}% model confidence` : 'Needs a second look'));
+const needsReview = (visit) => visit.identification?.needs_review ?? (!visit.reviewed && visit.status !== 'no_bird' && (!visit.species || visit.status !== 'ready'));
+function confidenceBadge(visit) {
+  const id = visit.identification || { grade: 'review', source: 'unidentified', confidence: null, label: 'Needs review' };
+  const grade = ['manual', 'high', 'likely', 'review', 'reference'].includes(id.grade) ? id.grade : 'review';
+  const source = id.source === 'audio' ? 'Heard · ' : id.source === 'visual' ? 'Seen · ' : '';
+  const score = Number.isFinite(id.confidence) ? ` · ${Math.round(id.confidence * 100)}%` : '';
+  const demo = visit.demo && !visit.audio_reference ? 'Demo · ' : '';
+  const label = `${demo}${source}${id.label}${score}`;
+  return `<span class="confidence-badge confidence-${grade}" data-confidence-grade="${grade}" aria-label="${escape(label)}"><span class="confidence-dot" aria-hidden="true"></span>${escape(label)}</span>`;
+}
+function identificationNote(visit) {
+  if (visit.identification?.source === 'audio') return 'Named from bird sounds';
+  if (visit.audio_reference) return 'Real recording · no camera footage';
+  if (visit.identification?.source === 'manual') return 'Your identification is saved';
+  if (needsReview(visit) && visit.predictions[0]) return `Possible ${common(visit.predictions[0].species)}`;
+  return visit.demo ? 'Illustrated example · scores are sample data' : ({ queued: 'Waiting to classify', processing: 'Processing clip…', needs_model: 'Model setup needed', error: 'Processing needs attention' }[visit.status] || '');
+}
 let toastTimer;
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').hidden = true, 6500); }
 async function api(path, options = {}) {
@@ -50,15 +65,15 @@ function renderVisits() {
   const search = $('#search').value.toLowerCase();
   const visits = state.visits.filter(v => (state.filter !== 'today' || isToday(v.seen_at)) && (state.filter !== 'review' || needsReview(v)) && `${v.display_species} ${v.camera}`.toLowerCase().includes(search));
   $('#visit-count').textContent = state.visits.length;
-  $('#visits').innerHTML = visits.length ? visits.map(v => `<button class="visit-card" data-visit="${v.id}" aria-label="View ${escape(common(v.display_species))} at ${escape(time(v.seen_at))}"><img class="card-image" src="${v.thumb_url || '/static/branch.svg'}" alt="${v.thumb_url ? escape(common(v.display_species)) + ' at the feeder' : 'Thumbnail not available yet'}" loading="lazy"><div class="card-body"><div class="card-meta"><span>${escape(date(v.seen_at, { month: 'short', day: 'numeric' }))} · ${escape(time(v.seen_at))}</span><span>${escape(v.camera)}</span></div><h3>${escape(common(v.display_species))}</h3><span class="identification ${needsReview(v) ? 'needs-look' : ''}">${escape(statusLabel(v))}</span></div></button>`).join('') : `<div class="empty-state"><h3>${state.visits.length ? 'A quiet corner of the visitor book.' : 'The visitor book starts here.'}</h3><p>${state.visits.length ? 'Try another filter or search.' : 'Set up built-in capture or import a feeder clip. We’ll save each visit, ready for a closer look.'}</p>${state.visits.length ? '' : '<button class="text-button" data-open-setup>Connect your feeder ↗</button>'}</div>`;
+  $('#visits').innerHTML = visits.length ? visits.map(v => `<button class="visit-card" data-visit="${v.id}" aria-label="View ${escape(common(v.display_species))} at ${escape(time(v.seen_at))}"><img class="card-image" src="${v.thumb_url || '/static/branch.svg'}" alt="${v.thumb_url ? escape(common(v.display_species)) + ' at the feeder' : 'Thumbnail not available yet'}" loading="lazy"><div class="card-body"><div class="card-meta"><span>${escape(date(v.seen_at, { month: 'short', day: 'numeric' }))} · ${escape(time(v.seen_at))}</span><span>${escape(v.camera)}</span></div><h3>${escape(common(v.display_species))}</h3>${confidenceBadge(v)}<span class="identification-note">${escape(identificationNote(v))}</span></div></button>`).join('') : `<div class="empty-state"><h3>${state.visits.length ? 'A quiet corner of the visitor book.' : 'The visitor book starts here.'}</h3><p>${state.visits.length ? 'Try another filter or search.' : 'Set up built-in capture or import a feeder clip. We’ll save each visit, ready for a closer look.'}</p>${state.visits.length ? '' : '<button class="text-button" data-open-setup>Connect your feeder ↗</button>'}</div>`;
   $('#visits').querySelectorAll('[data-visit]').forEach(button => button.addEventListener('click', () => openVisit(button.dataset.visit)));
   $('#visits').querySelector('[data-open-setup]')?.addEventListener('click', () => go('settings'));
-  $('#library-note').textContent = state.visits.length >= 200 ? 'Showing the 200 most recent visits. The species collection includes the whole journal.' : 'One clip is counted as one visit. Species names are suggestions until you confirm them.';
+  $('#library-note').textContent = state.visits.length >= 200 ? 'Showing the 200 most recent visits. The species collection includes the whole journal.' : 'One clip is counted as one visit. Open any clip to change its bird identification.';
 }
 function renderLatest() {
   const visit = state.visits[0];
   $('#latest-time').textContent = visit ? date(visit.seen_at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Your front-row seat';
-  $('#latest-content').innerHTML = visit ? `<img class="latest-image" src="${visit.thumb_url || '/static/branch.svg'}" alt="${escape(common(visit.display_species))}"><div class="latest-caption"><div><h3>${escape(common(visit.display_species))}</h3><p>${escape(visit.camera)} · ${escape(statusLabel(visit))}</p></div><button class="button primary" id="latest-play">▷ Watch visit</button></div>` : '<div class="empty-latest"><img src="/static/branch.svg" alt="A bird waiting on a branch"><h3>Good things come to those who watch.</h3><p>Your newest visitor will appear here. Start with a clip, or connect your feeder to collect visits automatically.</p><button class="text-button" id="empty-import">Import your first clip ↗</button></div>';
+  $('#latest-content').innerHTML = visit ? `<img class="latest-image" src="${visit.thumb_url || '/static/branch.svg'}" alt="${escape(common(visit.display_species))}"><div class="latest-caption"><div><h3>${escape(common(visit.display_species))}</h3><p>${escape(visit.camera)}</p>${confidenceBadge(visit)}<span class="identification-note">${escape(identificationNote(visit))}</span></div><button class="button primary" id="latest-play">▷ Watch visit</button></div>` : '<div class="empty-latest"><img src="/static/branch.svg" alt="A bird waiting on a branch"><h3>Good things come to those who watch.</h3><p>Your newest visitor will appear here. Start with a clip, or connect your feeder to collect visits automatically.</p><button class="text-button" id="empty-import">Import your first clip ↗</button></div>';
   $('#latest-play')?.addEventListener('click', () => openVisit(visit.id));
   $('#empty-import')?.addEventListener('click', () => $('#upload').click());
 }
@@ -158,16 +173,19 @@ function openVisit(id) {
   state.selected = id;
   $('#detail-video').src = visit.clip_url;
   $('#detail-time').textContent = `${date(visit.seen_at, { dateStyle: 'full', timeStyle: 'short' })} · ${visit.camera}`;
-  $('#detail-title').textContent = common(visit.display_species);
-  $('#detail-confidence').textContent = `${statusLabel(visit)}${visit.duration ? ` · ${visit.duration.toFixed(1)} seconds` : ''}`;
+  renderDetailIdentification(visit);
   $('#detail-error').textContent = visit.error || '';
-  $('#correction-form').hidden = !!visit.audio_reference;
+  $('#correction-form').hidden = false;
   $('#retry-clip').hidden = !!visit.demo;
   $('#predictions').innerHTML = visit.predictions.map(p => `<div class="prediction"><span>${escape(common(p.species))}</span><span>${Math.round(p.confidence * 100)}%</span></div>`).join('');
-  $('#correction').value = visit.correction || '';
+  $('#correction').value = visit.name_override || visit.correction || (visit.identification?.source !== 'unidentified' ? visit.display_species : '');
   $('#species-options').innerHTML = [...new Set([...visit.predictions.map(p => p.species), ...state.species.map(s => s.name)])].map(name => `<option value="${escape(name)}"></option>`).join('');
   renderAudioEvidence(visit);
   $('#visit-dialog').showModal();
+}
+function renderDetailIdentification(visit) {
+  $('#detail-title').textContent = common(visit.display_species);
+  $('#detail-confidence').innerHTML = `${confidenceBadge(visit)}<span class="identification-note">${escape(identificationNote(visit))}${visit.duration ? ` · ${visit.duration.toFixed(1)} seconds` : ''}</span>`;
 }
 function renderAudioEvidence(visit) {
   const audio = visit.audio;
@@ -283,7 +301,7 @@ async function refresh() {
     renderUpdates();
     if (state.selected) {
       const visit = state.visits.find(item => item.id === state.selected);
-      if (visit) renderAudioEvidence(visit);
+      if (visit) { renderAudioEvidence(visit); renderDetailIdentification(visit); }
     }
     if (connectionFailed) toast('Your journal is connected again.');
     connectionFailed = false;

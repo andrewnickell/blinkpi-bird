@@ -2,6 +2,7 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+from .identification import identify
 
 
 class Store:
@@ -20,6 +21,7 @@ class Store:
                 );
                 CREATE INDEX IF NOT EXISTS visits_seen ON visits(seen_at DESC);
                 CREATE TABLE IF NOT EXISTS imports (source TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS clip_labels (visit_id TEXT PRIMARY KEY REFERENCES visits(id), species TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS audio_jobs (
                     visit_id TEXT PRIMARY KEY REFERENCES visits(id),
                     status TEXT NOT NULL DEFAULT 'queued', next_window INTEGER NOT NULL DEFAULT 0,
@@ -62,7 +64,7 @@ class Store:
             db.execute("""INSERT OR IGNORE INTO visits
                 (id,source,camera,seen_at,imported_at) VALUES (?,?,?,?,?)""", visit)
 
-    def visits(self, limit=200):
+    def visits(self, limit=200, visual_threshold=.65, audio_threshold=.8):
         rows = self.rows("SELECT * FROM visits ORDER BY seen_at DESC LIMIT ?", (limit,))
         for row in rows:
             row["demo"] = row["source"].startswith("demo:")
@@ -74,12 +76,28 @@ class Store:
             row["clip_url"] = f"/media/{row['id']}/clip"
             row["thumb_url"] = f"/media/{row['id']}/thumb" if row["thumb"] else None
         audio = {row["visit_id"]: row for row in self.rows("SELECT * FROM audio_jobs WHERE visit_id IN (SELECT id FROM visits ORDER BY seen_at DESC LIMIT ?)", (limit,))}
+        overrides = {row['visit_id']: row['species'] for row in self.rows('SELECT * FROM clip_labels')}
         for row in rows:
             job = audio.get(row["id"])
             if job:
                 job["detections"] = json.loads(job["detections"])
             row["audio"] = job
+            row['name_override'] = overrides.get(row['id'])
+            row['identification'] = identify(row, visual_threshold, audio_threshold)
+            row['display_species'] = row['identification']['name']
         return rows
+
+    def summary(self, start, visual_threshold, audio_threshold):
+        return self.rows("""SELECT COUNT(*) AS total,
+            SUM(CASE WHEN v.seen_at>=? THEN 1 ELSE 0 END) AS today,
+            SUM(CASE WHEN n.species IS NOT NULL OR v.correction IS NOT NULL OR v.status='no_bird'
+                OR (COALESCE(v.species,json_extract(v.predictions,'$[0].species')) IS NOT NULL AND v.confidence>=?
+                    AND lower(COALESCE(v.species,json_extract(v.predictions,'$[0].species'))) NOT IN ('background','unknown','__background__'))
+                OR EXISTS (SELECT 1 FROM json_each(COALESCE(a.detections,'[]')) d
+                    WHERE json_extract(d.value,'$.confidence')>=?)
+                THEN 0 ELSE 1 END) AS review
+            FROM visits v LEFT JOIN audio_jobs a ON a.visit_id=v.id
+            LEFT JOIN clip_labels n ON n.visit_id=v.id""", (start, visual_threshold, audio_threshold))[0]
 
     def enqueue_audio(self, identity, limit=100, retry=False):
         with self.connect() as db:

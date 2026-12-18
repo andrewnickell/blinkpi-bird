@@ -18,7 +18,18 @@ In demo mode choose **Try real birdsong**, then **Run BirdNET on this clip** in 
 
 The first request downloads about 3 MB of pinned, hash-verified reference audio, then caches the prepared clip. The source and CC BY-NC-SA 4.0 license are linked beside its results. The clip and its queue remain in the demo database. The demo reuses the same single-thread model and processing worker as real clips, with the same CPU/memory/temperature guards; it does not run a second inference worker. It pauses when demo mode is exited or feeder playback is open. The real-capture audio preference can stay off while you explicitly run this reference test.
 
-The acoustic model/runtime must already be installed; if needed, run `python scripts/download_audio_model.py` and install the inference extra. The reference's waveform is not a visual bird, so visual correction is disabled for that clip. Resetting the demo clears its computed sound results.
+The acoustic model/runtime must already be installed; if needed, run `python scripts/download_audio_model.py` and install the inference extra. You can rename the reference clip after detection; its label stays separate from visual sightings. Resetting the demo clears its computed sound results and manual clip label.
+
+## Clip names and confidence at a glance
+
+Clips take the accepted bird's name automatically, using the confidence thresholds in Settings. A confident visual prediction supplies the name first. If the visual result is unaccepted, an audio detection above the audio threshold can supply a name explicitly labelled **Heard**. That does not add an unseen bird to the visual species collection. The real birdsong demo therefore changes from “Birdsong listening test” to its detected species after a successful run.
+
+- **Green / High confidence:** accepted model score of 90% or higher.
+- **Amber / Likely:** an accepted score below 90%, above your selected naming threshold.
+- **Grey / Needs review:** no accepted identification yet; the title stays generic.
+- **Blue / Identified by you:** a manual name, which always wins over model results.
+
+Badges include source, text, and numerical model scores, not just color. Illustrated demo badges are marked “Demo.” Scores are model outputs, not calibrated probabilities. Open any clip to change the bird; **Use model result** clears your correction and restores the current automatic name. Sound-reference corrections change only its clip label. Threshold adjustments apply to stored prediction scores without rerunning inference, and review counts/visual collection use the same threshold.
 
 ## Git updates, with approval
 

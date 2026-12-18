@@ -107,6 +107,7 @@ def create_app(root=None, start_worker=True):
         counts = active_store().rows("SELECT status,COUNT(*) AS count FROM visits GROUP BY status")
         model_ok = settings.resolve(cfg.model_path).exists() and settings.resolve(cfg.labels_path).exists()
         return {"name": cfg.name, "counts": {r["status"]: r["count"] for r in counts},
+                "naming_threshold": cfg.confidence_threshold,
                 "model_installed": model_ok, "runtime_available": Classifier.runtime_available(),
                 "ffmpeg_available": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
                 "capture": pipeline.capture.status(), "import_error": pipeline.import_error,
@@ -203,7 +204,8 @@ def create_app(root=None, start_worker=True):
 
     @app.get("/api/visits")
     def visits():
-        rows = active_store().visits()
+        rows = active_store().visits(visual_threshold=settings.config.confidence_threshold,
+                                     audio_threshold=settings.config.audio_confidence_threshold)
         for row in rows:
             if row["audio_reference"]:
                 row["reference"] = {"source_url": SOURCE_URL, "license_url": LICENSE_URL}
@@ -211,19 +213,18 @@ def create_app(root=None, start_worker=True):
 
     @app.get("/api/species")
     def species():
-        return {"species": active_store().rows("""SELECT COALESCE(correction,species) AS name,
+        return {"species": active_store().rows("""SELECT COALESCE(correction,species,json_extract(predictions,'$[0].species')) AS name,
             COUNT(*) AS visits,MIN(seen_at) AS first_seen,MAX(seen_at) AS last_seen
-            FROM visits WHERE COALESCE(correction,species) IS NOT NULL
-            GROUP BY COALESCE(correction,species) ORDER BY visits DESC""")}
+            FROM visits WHERE correction IS NOT NULL OR (confidence>=?
+                AND COALESCE(species,json_extract(predictions,'$[0].species')) IS NOT NULL
+                AND lower(COALESCE(species,json_extract(predictions,'$[0].species'))) NOT IN ('background','unknown','__background__'))
+            GROUP BY COALESCE(correction,species,json_extract(predictions,'$[0].species')) ORDER BY visits DESC""", (settings.config.confidence_threshold,))}
 
     @app.get("/api/summary")
     def summary(offset_minutes: int = Query(default=0, ge=-840, le=840)):
         local_zone = timezone(timedelta(minutes=-offset_minutes))
         start = datetime.now(local_zone).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
-        return active_store().rows("""SELECT COUNT(*) AS total,
-            SUM(CASE WHEN seen_at>=? THEN 1 ELSE 0 END) AS today,
-            SUM(CASE WHEN reviewed=0 AND status!='no_bird' AND (species IS NULL OR status!='ready') THEN 1 ELSE 0 END) AS review
-            FROM visits""", (start,))[0]
+        return active_store().summary(start, settings.config.confidence_threshold, settings.config.audio_confidence_threshold)
 
     @app.post("/api/import")
     def import_clip(file: UploadFile):
@@ -256,9 +257,13 @@ def create_app(root=None, start_worker=True):
     @app.patch("/api/visits/{identity}")
     def correct(identity: str, body: Correction):
         require_visit(identity)
-        if active_store().rows("SELECT source FROM visits WHERE id=?", (identity,))[0]["source"] == REFERENCE_SOURCE:
-            raise HTTPException(422, "The audio reference contains no visual bird identification")
         species_name = body.species.strip() if body.species else None
+        if active_store().rows("SELECT source FROM visits WHERE id=?", (identity,))[0]["source"] == REFERENCE_SOURCE:
+            if species_name:
+                active_store().execute('INSERT INTO clip_labels VALUES (?,?) ON CONFLICT(visit_id) DO UPDATE SET species=excluded.species', (identity, species_name))
+            else:
+                active_store().execute('DELETE FROM clip_labels WHERE visit_id=?', (identity,))
+            return {'saved': True}
         active_store().execute("UPDATE visits SET correction=?,reviewed=? WHERE id=?", (species_name or None, int(bool(species_name)), identity))
         return {"saved": True}
 
