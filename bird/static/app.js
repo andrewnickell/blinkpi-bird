@@ -773,12 +773,68 @@ async function refresh() {
 
 
 function selectSettings(section) {
+  if (section === 'system') checkTailscale();
   for (const panel of document.querySelectorAll('[data-panel]')) panel.hidden = panel.dataset.panel !== section;
   for (const button of document.querySelectorAll('[data-section]')) {
     button.setAttribute('aria-pressed', String(button.dataset.section === section));
   }
   $('.settings-save').hidden = section === 'notifications';
 }
+
+async function checkTailscale() {
+  const button = $('#tail-refresh');
+  if (button.disabled) return;
+  button.disabled = true;
+  $('#tail-address').hidden = true;
+  $('#tail-status').textContent = 'Checking Tailscale on this device…';
+  try {
+    const info = await api('/api/tailscale', {cache: 'no-store'});
+    const messages = {
+      missing: 'Install Tailscale on the device running Fieldnotes.',
+      unavailable: 'The Tailscale service did not respond. Check that it is running.',
+      login: 'Sign in to Tailscale on this device.',
+      approval: 'A network administrator needs to approve this device.',
+      stopped: 'Tailscale is disconnected. Reconnect on this device.',
+      offline: 'Tailscale is offline or starting up. Connect and check again.',
+      local_only: 'Tailscale is connected. A journal address could not be verified. Check the listener or set up private HTTPS below.',
+      direct: 'Connected through Tailscale. Test the link on your other device.',
+      https: 'Private HTTPS is configured through Tailscale Serve.'
+    };
+    $('#tail-status').textContent = messages[info.state];
+    $('#tail-setup').open = !info.url;
+    const linux = info.platform === 'Linux';
+    const needsSetup = !info.url && !['local_only', 'approval'].includes(info.state);
+    $('#tail-instructions').hidden = !needsSetup;
+    $('#tail-instructions').textContent = linux
+      ? 'Run the following on your Pi and follow the sign-in link. Then check the connection again.'
+      : 'Open the Tailscale app on the computer running Fieldnotes, sign in, and connect. Then check again.';
+    const command = $('#tail-command');
+    command.hidden = !linux || !needsSetup;
+    command.textContent = (info.state === 'missing' ? 'curl -fsSL https://tailscale.com/install.sh | sh\n' : '') + 'sudo tailscale up';
+    $('#tail-serve').textContent = `${linux ? 'sudo ' : ''}tailscale serve --bg http://127.0.0.1:${info.port}`;
+    if (info.url) {
+      $('#tail-url').value = info.url;
+      $('#tail-open').href = info.url;
+      $('#tail-address').hidden = false;
+    }
+  } catch (error) {
+    $('#tail-status').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+$('#tail-refresh').addEventListener('click', checkTailscale);
+$('#tail-copy').addEventListener('click', async () => {
+  const input = $('#tail-url');
+  try {
+    await navigator.clipboard.writeText(input.value);
+    toast('Journal link copied.');
+  } catch {
+    input.focus();
+    input.select();
+    toast(document.execCommand('copy') ? 'Journal link copied.' : 'Copy the selected link.');
+  }
+});
 for (const button of document.querySelectorAll('[data-section]')) {
   button.addEventListener('click', () => selectSettings(button.dataset.section));
 }

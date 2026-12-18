@@ -26,6 +26,7 @@ from .reference import SOURCE_URL, LICENSE_URL
 from .updates import UpdateManager
 from .library import Library
 from .regional import RegionalCheck
+from . import tailscale
 from .backups import BackupManager
 
 
@@ -180,6 +181,12 @@ def create_app(root=None, start_worker=True):
                 "audio": (pipeline.demo_audio if cfg.demo_mode else pipeline.audio).status(),
                 "demo_mode": cfg.demo_mode, "live": demo.live_status() if cfg.demo_mode else live.status(),
                 "inbox": str(settings.data / "inbox")}
+
+    @app.get("/api/tailscale")
+    def remote_access(request: Request):
+        # Use the actual listener, independent of Host headers or proxy ports.
+        server = request.scope.get("server")
+        return tailscale.status(server[1] if server and server[1] else 8088)
 
     @app.get("/api/settings")
     def get_settings():

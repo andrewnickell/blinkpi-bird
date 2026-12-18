@@ -174,3 +174,7 @@ body[data-page=cameras] .topbar { display:none; }
   #settings-nav button { padding-inline:12px; font-size:12px; }
   #bird-profile .visit-grid { grid-template-columns:1fr; }
 }
+#remote-access details { margin-top:16px; font-size:13px; }
+#remote-access summary { cursor:pointer; color:var(--pine); }
+#remote-access pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--paper); padding:12px; border-radius:8px; }
+#tail-address input { font-size:14px; }

@@ -136,6 +136,27 @@
       <section class="settings-card"><p class="eyebrow">A NEW VISITOR</p><h2>Discovery notifications</h2><p class="small muted">New species are highlighted in the journal and recap. Browser notifications are optional and work while this dashboard is open; repeated discoveries are grouped.</p><button type="button" id="notification-toggle" class="button secondary">Enable browser notifications</button><p id="notification-status" class="small muted"></p></section>
         </div>
         <div data-panel="system" hidden>
+          <section class="settings-card" id="remote-access">
+            <h2>Tailscale</h2>
+            <p id="tail-status" role="status">Check this device’s private connection.</p>
+            <p class="small muted">Connect your phone or computer to the same Tailscale network. Devices with access to this journal can also change its settings.</p>
+            <div id="tail-address" hidden>
+              <label>Journal address<input id="tail-url" readonly></label>
+              <div class="dialog-actions">
+                <button id="tail-copy" type="button" class="button primary">Copy link</button>
+                <a id="tail-open" class="button secondary" target="_blank" rel="noreferrer">Open journal</a>
+              </div>
+            </div>
+            <button type="button" id="tail-refresh" class="button secondary">Check connection</button>
+            <details id="tail-setup">
+              <summary>Set up private access</summary>
+              <p id="tail-instructions" class="small"></p>
+              <pre id="tail-command"></pre>
+              <p class="small">For private HTTPS, run this on the journal host if you have a free Tailscale Serve endpoint. Follow any setup link it prints.</p>
+              <pre id="tail-serve"></pre>
+              <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">Get Tailscale</a>
+            </details>
+          </section>
           <div class="settings-card">
         <label class="checkbox-row"><input name="auto_update_check" type="checkbox"><span>Automatically check Git for updates<small>Checks every six hours. Installation always needs your approval below the change summary.</small></span></label>
           </div>

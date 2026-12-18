@@ -201,7 +201,15 @@ def main():
                 expect(page.locator('#backup-status')).to_contain_text('Restored 0 missing visits')
                 after_restore = httpx.get(url + '/api/visits').json()['visits']
                 assert [(v['id'], v['correction'], v['favorite']) for v in after_restore] == [(v['id'], v['correction'], v['favorite']) for v in before_restore], 'Merge restore changed existing visits or manual metadata'
+                tail = dict(state='https', url='https://feeder.example.ts.net', platform='Linux', port=8088)
+                page.route('**/api/tailscale', lambda route: route.fulfill(json=tail))
                 page.locator('[data-section=system]').click()
+                expect(page.locator('#tail-url')).to_have_value(tail['url'])
+                expect(page.locator('#tail-open')).to_have_attribute('href', tail['url'])
+                tail.update(state='missing', url=None)
+                page.locator('#tail-refresh').click()
+                expect(page.locator('#tail-command')).to_contain_text('sudo tailscale up')
+                expect(page.locator('#tail-address')).to_be_hidden()
                 page.get_by_role('button', name='Enter demo mode', exact=True).click()
                 expect(page.locator('#demo-banner')).to_be_visible()
                 page.get_by_role('button', name='Feeder journal').click()

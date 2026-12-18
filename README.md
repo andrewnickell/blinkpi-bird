@@ -215,6 +215,14 @@ Tests cover the actual BlinkPi sync engine against a simulated mounted SM2 files
 
 Additional tests use real temporary Git remotes to verify fetch-only checks, exact approval, dirty/diverged-checkout refusal, fast-forward installation, database backups, and rollback on installation failure. Demo tests verify isolation and playback without camera credentials. GitHub Actions runs the integration suite on pushes and pull requests.
 
+## Private access with Tailscale
+
+Open **Settings → System → Tailscale** on an existing installation. Follow the setup steps on the machine running Fieldnotes. For a new Pi, add `--tailscale` to the installer options you already want, for example `bash scripts/install-pi.sh --capture --audio --tailscale`. This uses the [official Linux installer](https://tailscale.com/docs/install/linux) if needed, starts the service and prompts for sign-in on the Pi.
+
+Connect your phone to the same Tailscale network. Choose **Check connection**, copy the journal address, then try it on your phone over cellular. Fieldnotes checks the local client when you open System or refresh the connection. It cannot verify your phone's access rules.
+
+The Pi service normally listens on all interfaces, including the LAN. To keep Fieldnotes bound to loopback, use the private [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) HTTPS command shown in Settings with a free endpoint. Fieldnotes prefers a matching private HTTPS address when available. Keep Funnel and router port forwarding off. Restrict access to trusted devices because anyone who can reach the journal can change settings and view recordings.
+
 ## Data and access
 
 Back up `data/clips`, `data/thumbs`, `data/birds.sqlite3`, `data/capture/receipts`, and `config.local.json`. `data/capture/usb.img` is the camera’s temporary USB buffer, not the archive. No journal archive deletion is enabled: monitor disk space. The visitor book shows the newest 200 clips; totals and the species collection include all stored visits.
