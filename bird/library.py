@@ -160,7 +160,7 @@ class Library:
                 key = (item["source"], _name_key(item["name"]))
                 if key not in first:
                     identity = hashlib.sha256((key[0] + "\0" + key[1]).encode()).hexdigest()
-                    first[key] = dict(item, id=identity, first_seen=row["seen_at"], visit_id=row["id"], demo=row["demo"])
+                    first[key] = dict(item, id=identity, first_seen=row["seen_at"], visit_id=row["id"], demo=row["demo"], camera=row["camera"])
         first_by_visit = defaultdict(list)
         for discovery in first.values():
             first_by_visit[discovery["visit_id"]].append(discovery)
@@ -185,26 +185,30 @@ class Library:
             result.append(row)
         return result
 
-    def discoveries(self):
+    def _camera_rows(self, camera):
         self._refresh()
-        return sorted(self._discoveries, key=lambda row: (_timestamp(row["first_seen"]) or datetime.min.replace(tzinfo=timezone.utc), row["id"]), reverse=True)
+        return [row for row in self._index if row["camera"] == camera] if camera else self._index
 
-    def summary(self, day=None, offset_minutes=0):
+    def discoveries(self, camera=""):
+        self._refresh()
+        return sorted((d for d in self._discoveries if not camera or d["camera"] == camera), key=lambda row: (_timestamp(row["first_seen"]) or datetime.min.replace(tzinfo=timezone.utc), row["id"]), reverse=True)
+
+    def summary(self, day=None, offset_minutes=0, camera=""):
         _, _, zone = _bounds("", "", offset_minutes)
         selected_day = day or datetime.now(zone).date().isoformat()
         start, end, _ = _bounds(selected_day, selected_day, offset_minutes)
-        self._refresh()
-        return {"total": len(self._index),
-                "today": sum(bool(row["timestamp"] and start <= row["timestamp"] < end) for row in self._index),
-                "review": sum(row["needs_review"] for row in self._index),
-                "favorites": sum(row["favorite"] for row in self._index)}
+        rows = self._camera_rows(camera)
+        return {"total": len(rows),
+                "today": sum(bool(row["timestamp"] and start <= row["timestamp"] < end) for row in rows),
+                "review": sum(row["needs_review"] for row in rows),
+                "favorites": sum(row["favorite"] for row in rows)}
 
-    def species(self, source="visual"):
+    def species(self, source="visual", camera=""):
         if source not in {"visual", "audio", "all"}:
             raise ValueError("Species source must be visual, audio, or all")
-        self._refresh()
+        rows = self._camera_rows(camera)
         collected = {}
-        for row in self._index:
+        for row in rows:
             for item in row["observations"]:
                 if source != "all" and item["source"] != source:
                     continue
@@ -261,13 +265,13 @@ class Library:
                 "has_more": offset + limit < len(rows), "facets": {"species": species_names, "cameras": sorted({row["camera"] for row in self._index}, key=str.casefold)},
                 "modality_help": "Video means camera/image clips; audio means a sound detection or reference recording. A clip may match both."}
 
-    def recap(self, day="", offset_minutes=0):
+    def recap(self, day="", offset_minutes=0, camera=""):
         _, _, zone = _bounds("", "", offset_minutes)
         selected_day = day or datetime.now(zone).date().isoformat()
         start, end, _ = _bounds(selected_day, selected_day, offset_minutes)
         self._refresh()
-        rows = [row for row in self._index if row["timestamp"] and start <= row["timestamp"] < end]
-        new = [item for item in self._discoveries if (stamp := _timestamp(item["first_seen"])) and start <= stamp < end]
+        rows = [row for row in self._camera_rows(camera) if row["timestamp"] and start <= row["timestamp"] < end]
+        new = [item for item in self.discoveries(camera) if (stamp := _timestamp(item["first_seen"])) and start <= stamp < end]
         species = {}
         for row in rows:
             for item in row["observations"]:

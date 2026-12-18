@@ -308,8 +308,8 @@ def create_app(root=None, start_worker=True):
         return {"requested": True}
 
     @app.get("/api/visits")
-    def visits():
-        return {'visits': decorate(library().query(limit=200)['visits'])}
+    def visits(camera: str = ""):
+        return {'visits': decorate(library().query(limit=200, camera=camera)['visits'])}
 
     @app.get('/api/library')
     def search_library(search: str = Query(default='', max_length=160), modality: str = Query(default='all', pattern='^(all|video|audio|both)$'),
@@ -327,25 +327,25 @@ def create_app(root=None, start_worker=True):
             raise HTTPException(422, str(exc)) from exc
 
     @app.get('/api/discoveries')
-    def discoveries():
-        return {'discoveries': library().discoveries()}
+    def discoveries(camera: str = ""):
+        return {'discoveries': library().discoveries(camera)}
 
     @app.get('/api/recap')
-    def daily_recap(day: str = '', offset_minutes: int = Query(default=0, ge=-840, le=840)):
+    def daily_recap(camera: str = "", day: str = '', offset_minutes: int = Query(default=0, ge=-840, le=840)):
         try:
-            result = library().recap(day, offset_minutes)
+            result = library().recap(day, offset_minutes, camera)
             decorate(result['highlights'])
             return result
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/species")
-    def species():
-        return {'species': library().species('visual')}
+    def species(camera: str = ""):
+        return {'species': library().species('visual', camera)}
 
     @app.get("/api/summary")
-    def summary(offset_minutes: int = Query(default=0, ge=-840, le=840)):
-        result = library().summary(offset_minutes=offset_minutes)
+    def summary(camera: str = "", offset_minutes: int = Query(default=0, ge=-840, le=840)):
+        result = library().summary(offset_minutes=offset_minutes, camera=camera)
         return {key: result[key] for key in ('total', 'today', 'review')}
 
     @app.get('/api/visits/{identity}')
@@ -534,7 +534,7 @@ def create_app(root=None, start_worker=True):
     @app.post("/api/live/cameras")
     async def discover_cameras():
         if settings.config.demo_mode:
-            return {"cameras": ["Demo feeder"]}
+            return {"cameras": demo.live_status()["cameras"]}
         try:
             return {"cameras": await live.discover()}
         except ValueError as exc:
@@ -543,8 +543,12 @@ def create_app(root=None, start_worker=True):
     @app.post("/api/live/start")
     async def start_live(body: LiveStart | None = None):
         if settings.config.demo_mode:
-            if not demo.live_status()["clip_url"]:
+            camera = body.camera if body and body.camera else demo.live_status()["cameras"][0]
+            if camera not in demo.live_status()["cameras"]:
+                raise HTTPException(422, "Choose a demo camera")
+            if not demo.live_status(camera)["clip_url"]:
                 raise HTTPException(422, "Install FFmpeg to play the sample feeder video")
+            demo.camera = camera
             demo.live = True
             return demo.live_status()
         if not shutil.which("ffmpeg"):

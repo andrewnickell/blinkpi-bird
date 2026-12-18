@@ -20,7 +20,7 @@ function identificationNote(visit) {
   if (visit.audio_reference) return 'Real recording · no camera footage';
   if (visit.identification?.source === 'manual') return 'Your identification is saved';
   if (needsReview(visit) && visit.predictions[0]) return `Possible ${common(visit.predictions[0].species)}`;
-  return visit.demo ? 'Illustrated example · scores are sample data' : ({ queued: 'Waiting to classify', processing: 'Processing clip…', needs_model: 'Model setup needed', error: 'Processing needs attention' }[visit.status] || '');
+  return visit.demo ? 'Demo photo · scores are sample data' : ({ queued: 'Waiting to classify', processing: 'Processing clip…', needs_model: 'Model setup needed', error: 'Processing needs attention' }[visit.status] || '');
 }
 let toastTimer;
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').hidden = true, 6500); }
@@ -39,6 +39,8 @@ async function action(button, callback) {
 }
 function go(page) {
   state.page = page;
+  document.body.dataset.page = page;
+  window.scrollTo(0, 0);
   for (const element of document.querySelectorAll('.page')) element.hidden = element.id !== page;
   for (const element of document.querySelectorAll('[data-page]')) {
     element.classList.toggle('active', element.dataset.page === page);
@@ -70,7 +72,7 @@ let searchTimer, libraryRequest = 0;
 function libraryPath() {
   const count = [
     $('#filter-modality').value !== 'all', $('#filter-species').value.trim(),
-    $('#filter-camera').value, state.filter !== 'today' && $('#filter-from').value,
+    state.filter !== 'today' && $('#filter-from').value,
     state.filter !== 'today' && $('#filter-to').value, $('#filter-favorites').checked,
     $('#filter-sort').value !== 'newest'
   ].filter(Boolean).length;
@@ -94,11 +96,11 @@ async function loadLibrary() {
 for (const id of ['search','filter-species']) $('#'+id).addEventListener('input', () => {
   clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.offset=0; loadLibrary().catch(error=>toast(error.message)); },250);
 });
-for (const id of ['filter-modality','filter-camera','filter-from','filter-to','filter-sort','filter-favorites']) $('#'+id).addEventListener('change', () => {
+for (const id of ['filter-modality','filter-from','filter-to','filter-sort','filter-favorites']) $('#'+id).addEventListener('change', () => {
   state.offset=0; loadLibrary().catch(error=>toast(error.message));
 });
 function resetFilters() {
-  for (const id of ['search','filter-species','filter-camera','filter-from','filter-to']) $('#'+id).value='';
+  for (const id of ['search','filter-species','filter-from','filter-to']) $('#'+id).value='';
   $('#filter-modality').value='all'; $('#filter-sort').value='newest'; $('#filter-favorites').checked=false; state.offset=0;
   document.querySelector('[data-filter="all"]').click();
 }
@@ -107,7 +109,19 @@ $('#previous-page').addEventListener('click',()=>{state.offset=Math.max(0,state.
 $('#next-page').addEventListener('click',()=>{state.offset+=60;loadLibrary().catch(error=>toast(error.message));});
 function visitCard(v) {
   const first = (v.discoveries || []).map(d=>`<span class="discovery-pill">First ${escape(d.label.toLowerCase())}: ${escape(common(d.name))}</span>`).join('');
-  return `<button class="visit-card" data-visit="${escape(v.id)}" aria-label="View ${escape(common(v.display_species))} at ${escape(time(v.seen_at))}"><img class="card-image" src="${escape(v.thumb_url || '/static/branch.svg')}" alt="${escape(common(v.display_species))}" loading="lazy"><div class="card-body"><div class="card-meta"><span>${escape(date(v.seen_at, {month:'short',day:'numeric'}))} ? ${escape(time(v.seen_at))}</span><span>${escape(v.camera)}${v.favorite?' ?':''}</span></div><h3>${escape(common(v.display_species))}</h3>${confidenceBadge(v)}${first}<span class="identification-note">${escape(identificationNote(v))}</span></div></button>`;
+  const name = escape(common(v.display_species));
+  return `<button class="visit-card" data-visit="${escape(v.id)}" aria-label="View ${name} at ${escape(time(v.seen_at))}">
+    <span class="media-cover"><img class="card-image" src="${escape(v.thumb_url || '/static/branch.svg')}" alt="" loading="lazy">${durationBadge(v)}</span>
+    <div class="card-body"><h3>${name}${v.favorite ? ' &#9733;' : ''}</h3>
+    <div class="card-meta">${escape(date(v.seen_at, {month:'short',day:'numeric'}))}, ${escape(time(v.seen_at))} &middot; ${escape(v.camera)}</div>
+    ${confidenceBadge(v)}${first}</div></button>`;
+}
+
+function durationBadge(visit) {
+  if (!visit.duration || !visit.clip_url) return '';
+  const seconds = Math.round(visit.duration);
+  return `<span class="duration">&#9656; ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}</span>`;
+
 }
 function wireVisits(container) { container.querySelectorAll('[data-visit]').forEach(button=>button.addEventListener('click',()=>openVisit(button.dataset.visit))); }
 function renderVisits() {
@@ -115,18 +129,33 @@ function renderVisits() {
   $('#visit-count').textContent=result.total;
   const markup=visits.length?visits.map(visitCard).join(''):'<div class="empty-state"><h3>No visits found here yet.</h3><p>Try another species, date, or evidence filter.</p></div>';
   if ($('#visits').innerHTML!==markup) { $('#visits').innerHTML=markup; wireVisits($('#visits')); }
-  $('#page-info').textContent=result.total?`${state.offset+1}?${state.offset+visits.length} of ${result.total} visits`:'0 visits';
+  $('#page-info').textContent=result.total?`${state.offset+1} to ${state.offset+visits.length} of ${result.total} visits`:'0 visits';
   $('#previous-page').disabled=!state.offset; $('#next-page').disabled=!result.has_more;
   $('#library-note').textContent=result.modality_help || 'Search every visit in your journal.';
   $('#filter-bird-options').innerHTML=(result.facets.species||[]).map(name=>`<option value="${escape(name)}"></option>`).join('');
   const camera=$('#filter-camera'), selected=camera.value;
-  const options='<option value="">All cameras</option>'+[...new Set([...(result.facets.cameras||[]),...(selected?[selected]:[])])].map(name=>`<option value="${escape(name)}">${escape(name)}</option>`).join('');
+  const live = state.status?.live;
+  const feeds = [...(live?.cameras || []), live?.default_camera].filter(Boolean);
+  const options='<option value="">All cameras</option>'+[...new Set([...(result.facets.cameras||[]),...feeds,...(selected?[selected]:[])])].map(name=>`<option value="${escape(name)}">${escape(name)}</option>`).join('');
   if(camera.innerHTML!==options) {camera.innerHTML=options;camera.value=selected;}
 }
 function renderLatest() {
   const visit = state.visits[0];
   $('#latest-time').textContent = visit ? date(visit.seen_at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Your front-row seat';
   $('#latest-content').innerHTML = visit ? `<img class="latest-image" src="${visit.thumb_url || '/static/branch.svg'}" alt="${escape(common(visit.display_species))}"><div class="latest-caption"><div><h3>${escape(common(visit.display_species))}</h3><p>${escape(visit.camera)}</p>${confidenceBadge(visit)}<span class="identification-note">${escape(identificationNote(visit))}</span></div><button class="button primary" id="latest-play">${visit.clip_url ? 'Watch visit' : 'View visit'}</button></div>` : '<div class="empty-latest"><img src="/static/branch.svg" alt="A bird waiting on a branch"><h3>Good things come to those who watch.</h3><p>Your newest visitor will appear here. Start with a clip, or connect your feeder to collect visits automatically.</p><button class="text-button" id="empty-import">Import your first clip ↗</button></div>';
+  if (visit) {
+    const cover = document.createElement('button');
+    cover.className = 'media-cover latest-cover';
+    cover.setAttribute('aria-label', 'Open latest visit');
+    const image = $('.latest-image');
+    image.replaceWith(cover);
+    cover.append(image);
+    cover.insertAdjacentHTML('beforeend', durationBadge(visit));
+    cover.addEventListener('click', () => openVisit(visit.id));
+    if (!visit.clip_url) cover.classList.add('still-only');
+  } else if ($('#filter-camera').value) {
+    $('#latest-content').innerHTML = '<div class="empty-latest"><h3>No visits from this camera yet.</h3></div>';
+  }
   $('#latest-play')?.addEventListener('click', () => openVisit(visit.id));
   $('#empty-import')?.addEventListener('click', () => $('#upload').click());
 }
@@ -152,7 +181,7 @@ function renderStatus() {
   $('#try-demo').hidden = s.demo_mode;
   $('#reclassify').disabled = s.demo_mode;
   $('#garden-name').textContent = s.name;
-  $('#today-label').textContent = date(Date.now(), { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase();
+  $('#today-label').textContent = date(Date.now(), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
   $('#stat-today').textContent = state.summary.today || 0;
   $('#stat-species').textContent = state.species.length;
   $('#stat-review').textContent = state.summary.review || 0;
@@ -194,6 +223,25 @@ function renderAudioStatus(audio) {
 }
 let liveTimer;
 let selectedCamera = '';
+let scopeRevision = 0;
+function scoped(path) {
+  const camera = $('#filter-camera').value;
+  if (!camera) return path;
+  return path + (path.includes('?') ? '&' : '?') + new URLSearchParams({camera});
+}
+
+$('#filter-camera').addEventListener('change', event => {
+  const name = event.target.value;
+  const live = state.status.live;
+  const compact = text => text.replaceAll(' ', '').toLowerCase();
+  selectedCamera = live.cameras?.find(camera => compact(camera) === compact(name)) || name;
+  if (live.is_demo && !live.cameras.includes(selectedCamera)) selectedCamera = '';
+  state.offset = 0;
+  state.signature = '';
+  scopeRevision++;
+  libraryRequest++;
+  refresh();
+});
 let cameraRequest = false;
 
 function renderCameraOptions(live) {
@@ -227,6 +275,7 @@ for (const id of ['refresh-cameras', 'refresh-settings-cameras']) {
       if (!state.status.live.is_demo) {
         state.status.live.cameras = result.cameras;
         if (!result.cameras.includes(selectedCamera)) selectedCamera = '';
+        renderVisits();
         if (!result.cameras.length) toast('No cameras found on your Blink account.');
       }
     } catch (error) {
@@ -240,21 +289,31 @@ for (const id of ['refresh-cameras', 'refresh-settings-cameras']) {
 
 function renderLive(live) {
   const active = ['connecting', 'streaming'].includes(live.state);
+  $('.live-panel').classList.toggle('watching', active);
   renderCameraOptions(live);
   $('#start-live').hidden = active;
   $('#start-live').disabled = cameraRequest;
   $('#stop-live').hidden = !active;
   $('#start-live').textContent = live.is_demo ? 'Play demo feeder ▷' : 'Open live view ↗';
-  $('#live-note').textContent = live.is_demo ? 'Illustrated sample playback. No camera, Blink login, or inference required.' : 'Requires Blink sign-in and internet. Sessions last up to 90 seconds.';
+  $('#live-note').textContent = live.is_demo ? 'Sample playback from still photographs.' : 'Requires Blink sign-in and internet. Sessions last up to 90 seconds.';
   if (live.is_demo) {
     if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
     $('#live-badge').textContent = 'DEMO PLAYBACK';
-    $('#live-description').textContent = 'Explore the feeder with an illustrated sample. This is recorded demo playback, not a live camera.';
-    if (active && live.clip_url && !$('#demo-video')) $('#live-window').innerHTML = `<video id="demo-video" class="live-frame" src="${live.clip_url}" autoplay muted loop playsinline aria-label="Illustrated demo feeder playback"></video>`;
-    if (!active) $('#live-window').innerHTML = '<img src="/static/branch.svg" alt="A bird perched on a branch" class="branch-art">';
+    const feed = active ? live.camera : selectedCamera || live.cameras[0];
+    $('#live-description').textContent = feed + ' camera';
+    $('#live-note').hidden = true;
+    if (active && live.clip_url && !$('#demo-video')) $('#live-window').innerHTML = `<video id="demo-video" class="live-frame" src="${live.clip_url}" autoplay muted loop playsinline aria-label="Demo feeder playback"></video>`;
+    if (!active) {
+      const preview = state.visits.find(v => v.camera === feed && v.thumb_url && v !== state.visits[0]);
+      const url = preview?.thumb_url || (feed === 'Garden' ? '/static/demo-1.jpg' : '/static/demo-0.jpg');
+      if ($('#live-window img')?.getAttribute('src') !== url) {
+        $('#live-window').innerHTML = `<img class="demo-cover" src="${escape(url)}" alt="Demo camera preview">`;
+      }
+    }
     return;
   }
-  if ($('#demo-video')) $('#live-window').innerHTML = '<img src="/static/branch.svg" alt="A bird perched on a branch" class="branch-art">';
+  $('#live-note').hidden = false;
+  if ($('#demo-video') || $('.demo-cover')) $('#live-window').innerHTML = '<img src="/static/branch.svg" alt="A bird perched on a branch" class="branch-art">';
   $('#live-badge').textContent = live.state === 'streaming' ? '● LIVE' : live.state === 'connecting' ? 'CONNECTING' : 'ON DEMAND';
   $('#live-description').textContent = live.error || (live.state === 'connecting'
     ? `Connecting to ${live.camera || 'your Blink camera'}…`
@@ -332,7 +391,7 @@ function renderDetailIdentification(visit) {
 }
 function renderAudioEvidence(visit) {
   const audio = visit.audio;
-  $('#detail-audio-status').textContent = visit.demo && !visit.audio_reference ? 'Illustrated demo clips contain no sound.' : audio ? `${audioLabels[audio.status] || audio.status}${audio.analyzed_seconds ? ` · ${audio.analyzed_seconds.toFixed(1)} seconds analyzed` : ''}${audio.error ? ` · ${audio.error}` : ''}${audio.status === 'ready' && !audio.detections.length ? ' · No bird sounds above your confidence threshold.' : ''}` : visit.audio_reference ? 'Real reference audio, with a waveform cover. Play it, then run BirdNET below to calculate a fresh identification.' : 'Audio has not been queued. Enable clip audio identification in Settings.';
+  $('#detail-audio-status').textContent = visit.demo && !visit.audio_reference ? 'Demo photo clips contain no sound.' : audio ? `${audioLabels[audio.status] || audio.status}${audio.analyzed_seconds ? ` · ${audio.analyzed_seconds.toFixed(1)} seconds analyzed` : ''}${audio.error ? ` · ${audio.error}` : ''}${audio.status === 'ready' && !audio.detections.length ? ' · No bird sounds above your confidence threshold.' : ''}` : visit.audio_reference ? 'Real reference audio, with a waveform cover. Play it, then run BirdNET below to calculate a fresh identification.' : 'Audio has not been queued. Enable clip audio identification in Settings.';
   $('#audio-detections').innerHTML = (audio?.detections || []).map(d => `<button class="heard-detection" data-seek="${Number(d.start_seconds)}"><span>${escape(common(d.species))}<small>${Number(d.start_seconds).toFixed(1)}–${Number(d.end_seconds).toFixed(1)} seconds${visit.clip_url ? ' · play this moment' : ''}</small></span><span>${Math.round(d.confidence * 100)}%</span></button>`).join('');
   $('#audio-detections').querySelectorAll('[data-seek]').forEach(button => button.addEventListener('click', () => { $('#detail-video').currentTime = Number(button.dataset.seek); $('#detail-video').play().catch(error => toast(error.message)); }));
   if (!visit.clip_url) $('#audio-detections').querySelectorAll('[data-seek]').forEach(button => { button.disabled = true; });
@@ -533,6 +592,10 @@ $('#capture-sync').addEventListener('click', () => action($('#capture-sync'), as
 async function setDemo(enabled, reset = false) {
   await api('/api/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled, reset }) });
   if ($('#visit-dialog').open) $('#visit-dialog').close();
+  $('#advanced-filters').open = false;
+  $('#filter-camera').value = '';
+  selectedCamera = '';
+  scopeRevision++;
   state.signature = ''; resetFilters();
   toast(enabled ? 'Welcome to your practice backyard. All sightings are demo examples.' : 'Back to your real bird journal.');
   await refresh();
@@ -588,7 +651,9 @@ $('#toggle-favorite').addEventListener('click',()=>action($('#toggle-favorite'),
 }));
 async function loadRecap() {
   const day=$('#recap-date').value || localDay();
-  const recap=await api(`/api/recap?day=${day}&offset_minutes=${new Date().getTimezoneOffset()}`);
+  const revision = scopeRevision;
+  const recap=await api(scoped(`/api/recap?day=${day}&offset_minutes=${new Date().getTimezoneOffset()}`));
+  if (revision !== scopeRevision) return;
   if(day!==($('#recap-date').value||localDay())) return;
   state.recap=recap;
   $('#recap-overview').innerHTML=[[recap.visits,'visits'],[recap.seen_species_count,'species seen'],[recap.heard_species_count,'species heard'],[recap.new_species.length,'first discoveries']].map(([n,label])=>`<div><strong>${n}</strong><span>${label}</span></div>`).join('');
@@ -616,7 +681,8 @@ $('#notification-toggle').addEventListener('click',()=>action($('#notification-t
 }));
 async function loadDiscoveries(){
   const result=await api('/api/discoveries'); state.discoveries=result.discoveries;
-  const todays=result.discoveries.filter(d=>isToday(d.first_seen));
+  const camera = $('#filter-camera').value;
+  const todays=result.discoveries.filter(d=>isToday(d.first_seen) && (!camera || d.camera === camera));
   $('#discovery-banner').hidden=!todays.length;
   $('#discovery-message').textContent=todays.map(d=>`${common(d.name)} (${d.label.toLowerCase()})`).join(' · ');
   const key=`bird-discoveries-${state.status.demo_mode?'demo':'real'}`;
@@ -665,8 +731,10 @@ $('#confirm-restore').addEventListener('click',()=>action($('#confirm-restore'),
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
+  const revision = scopeRevision;
   try {
-    const [status, visits, species, summary, updates] = await Promise.all([api('/api/status'), api('/api/visits'), api('/api/species'), api(`/api/summary?offset_minutes=${new Date().getTimezoneOffset()}`), api('/api/updates')]);
+    const [status, visits, species, summary, updates] = await Promise.all([api('/api/status'), api(scoped('/api/visits')), api(scoped('/api/species')), api(scoped(`/api/summary?offset_minutes=${new Date().getTimezoneOffset()}`)), api('/api/updates')]);
+    if (revision !== scopeRevision) return;
     state.status = status; state.visits = visits.visits; state.species = species.species; state.summary = summary; state.updates = updates;
     const signature = JSON.stringify([state.visits, state.species]);
     if (signature !== state.signature) { state.signature = signature; renderLatest(); renderVisits(); renderCollection(); }
@@ -683,7 +751,7 @@ async function refresh() {
     }
     if (connectionFailed) toast('Your journal is connected again.');
     connectionFailed = false;
-  } catch (error) { if (!connectionFailed) toast(`Can’t reach your journal. ${error.message}`); connectionFailed = true; } finally { refreshing = false; }
+  } catch (error) { if (!connectionFailed) toast(`Can’t reach your journal. ${error.message}`); connectionFailed = true; } finally { refreshing = false; if (revision !== scopeRevision) refresh(); }
 }
 
 refresh();

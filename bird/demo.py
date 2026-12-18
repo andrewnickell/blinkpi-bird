@@ -1,4 +1,4 @@
-"""An isolated demo journal with illustrations and an optional real-audio reference."""
+"""An isolated demo journal with photo samples and an optional real-audio reference."""
 import hashlib
 import json
 import shutil
@@ -18,45 +18,12 @@ REFERENCE_ID = hashlib.sha256(b"blinkpi-bird-demo:real-birdsong-v1").hexdigest()
 REFERENCE_SOURCE = "demo:birdnet-reference"
 
 SPECIES = [
-    ("Cardinalis cardinalis (Northern Cardinal)", "#b94a36", "#78392e"),
-    ("Cyanocitta cristata (Blue Jay)", "#648da7", "#354e61"),
-    ("Spinus tristis (American Goldfinch)", "#d6b541", "#5d6250"),
+    "Cardinalis cardinalis (Northern Cardinal)",
+    "Cyanocitta cristata (Blue Jay)",
+    "Spinus tristis (American Goldfinch)",
 ]
 
-
-def illustration(index):
-    """Original flat-color artwork, deliberately labelled as sample footage."""
-    _, feather, wing = SPECIES[index]
-    image = Image.new("RGB", (960, 540), "#e3e6d9")
-    draw = ImageDraw.Draw(image)
-    draw.ellipse((695, 35, 825, 165), fill="#ece0b8")
-    for x, y, radius in [(85, 80, 110), (860, 390, 175), (60, 500, 190), (400, 10, 95)]:
-        draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill="#d5ddcc")
-    draw.line((0, 455, 960, 390), fill="#7b8469", width=16)
-    for x, y in [(120, 432), (700, 395), (830, 390)]:
-        draw.line((x, y, x+55, y-100), fill="#7b8469", width=5)
-        draw.ellipse((x+15, y-95, x+70, y-45), fill="#a1af90")
-        draw.ellipse((x-20, y-65, x+25, y-20), fill="#a1af90")
-    draw.polygon([(395, 315), (235, 395), (295, 413), (450, 370)], fill=wing)
-    draw.ellipse((345, 230, 615, 405), fill=feather)
-    draw.ellipse((505, 150, 640, 295), fill=feather)
-    if index != 2:
-        draw.polygon([(527, 185), (553, 123), (605, 180)], fill=feather)
-    draw.ellipse((390, 270, 550, 365), fill=wing)
-    if index == 1:
-        for y in [298, 316, 334]:
-            draw.line((418, y, 516, y-10), fill="#dfe7df", width=7)
-    if index == 2:
-        draw.ellipse((558, 164, 622, 200), fill=wing)
-    draw.polygon([(630, 212), (682, 233), (631, 247)], fill="#c29a55")
-    draw.ellipse((596, 202, 610, 216), fill="#263d31")
-    draw.ellipse((600, 204, 604, 208), fill="#fffef8")
-    draw.line((475, 393, 470, 421), fill="#566148", width=5)
-    draw.line((520, 392, 524, 417), fill="#566148", width=5)
-    draw.rounded_rectangle((28, 26, 354, 66), radius=8, fill="#f7f6ef")
-    font = ImageFont.load_default(size=18)
-    draw.text((43, 37), "DEMO / ILLUSTRATED VISIT", font=font, fill="#355846")
-    return image
+DEMO_CAMERAS = ("Feeder", "Garden")
 
 
 class Demo:
@@ -67,16 +34,17 @@ class Demo:
             folder.mkdir(parents=True, exist_ok=True)
         self.store = Store(self.directory / "birds.sqlite3")
         self.live = False
+        self.camera = DEMO_CAMERAS[0]
         self.sample_lock = threading.Lock()
 
     def seed(self, reset=False):
-        if self.store.rows("SELECT id FROM visits LIMIT 1") and not reset:
+        existing = self.store.rows("SELECT id FROM visits WHERE source='demo:photo'")
+        if existing and not reset:
             return
         templates = []
         for index in range(3):
-            thumb = self.directory / f"sample-{index}.jpg"
-            video = self.directory / f"sample-{index}.mp4"
-            illustration(index).save(thumb, quality=90)
+            thumb = Path(__file__).parent / "static" / f"demo-{index}.jpg"
+            video = self.directory / f"photo-{index}.mp4"
             if shutil.which("ffmpeg") and not video.exists():
                 subprocess.run(["ffmpeg", "-v", "error", "-loop", "1", "-i", str(thumb),
                     "-t", "4", "-r", "8", "-vf", "scale=640:-2", "-c:v", "libx264",
@@ -96,12 +64,15 @@ class Demo:
             if video.exists():
                 shutil.copyfile(video, self.directory / "clips" / f"{identity}.mp4")
             seen = (current - timedelta(minutes=minutes)).isoformat()
-            self.store.add((identity, "demo:illustration", "Demo feeder", seen, current.isoformat()))
+            camera = DEMO_CAMERAS[index % 2]
+            if self.store.execute("UPDATE visits SET camera=?,source='demo:photo' WHERE id=? AND source='demo:illustration'", (camera, identity)):
+                continue
+            self.store.add((identity, "demo:photo", camera, seen, current.isoformat()))
             confidence = .48 if index == 3 else .93 - kind * .04
-            name = None if index == 3 else SPECIES[kind][0]
+            name = None if index == 3 else SPECIES[kind]
             self.store.execute("""UPDATE visits SET status='ready', species=?, confidence=?, predictions=?,
                 duration=?,thumb=1 WHERE id=?""", (name, confidence,
-                json.dumps([{"species": SPECIES[kind][0], "confidence": confidence}]),
+                json.dumps([{"species": SPECIES[kind], "confidence": confidence}]),
                 4 if video.exists() else None, identity))
 
     def prepare_audio_sample(self):
@@ -144,9 +115,10 @@ class Demo:
             self.store.execute("UPDATE visits SET status='ready',duration=30,thumb=1 WHERE id=?", (REFERENCE_ID,))
             return {"id": REFERENCE_ID, "source_url": SOURCE_URL, "license_url": LICENSE_URL}
 
-    def live_status(self):
+    def live_status(self, camera=""):
         visits = self.store.visits()
-        clip = next((v["clip_url"] for v in visits if v["duration"]), None)
+        selected = camera or self.camera
+        clip = next((v["clip_url"] for v in visits if v["duration"] and v["camera"] == selected), None)
         return {"state": "streaming" if self.live else "idle", "error": None,
-                "camera": "Demo feeder", "configured": True, "has_frame": self.live,
+                "camera": selected, "cameras": DEMO_CAMERAS, "configured": True, "has_frame": self.live,
                 "is_demo": True, "clip_url": clip}
