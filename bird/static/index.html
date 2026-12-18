@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eff0e8">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121c17">
+  <meta name="theme-color" content="#f8f7f1">
+  <script src="/static/appearance.js"></script>
   <title>blinkybird</title>
   <link rel="icon" href="/static/bird.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
@@ -29,6 +29,11 @@
       <button class="nav" data-page="recap" aria-label="Daily recap"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v16H3z M7 3v5m10-5v5M3 10h18M7 14h2m4 0h2m-8 3h2"/></svg><span>Daily recap</span><small>Recap</small></button>
       <button class="nav" data-page="settings" aria-label="Settings & connection"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h5m4 0h7M4 17h9m4 0h3M9 5h4v4H9zM13 15h4v4h-4z"/></svg><span>Settings & connection</span><small>Settings</small></button>
     </nav>
+    <div class="appearance" role="group" aria-label="Appearance">
+      <button type="button" data-appearance="light" title="Light mode" aria-label="Light mode"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+      <button type="button" data-appearance="system" title="Follow system" aria-label="Follow system"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H3z M12 17v3m-4 0h8"/></svg></button>
+      <button type="button" data-appearance="dark" title="Dark mode" aria-label="Dark mode"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11z"/></svg></button>
+    </div>
     <div class="rail-bottom"><span class="dot"></span><span id="garden-name"></span>
       <button class="text-button" id="capture-header" data-goto="settings">BlinkPi capture</button></div>
   </aside>
@@ -189,17 +194,70 @@
   <dialog id="bird-profile"><div class="dialog-heading"><h2 id="bird-name"></h2><button class="icon-button" id="close-bird" aria-label="Close profile">&times;</button></div>
     <div class="dialog-body"><p id="bird-history"></p><p id="bird-fact"></p><div class="visit-grid" id="bird-highlights"></div><div id="bird-calls"></div><button class="button primary" id="bird-visits">View all visits</button></div>
   </dialog>
-  <dialog id="visit-dialog"><div class="dialog-heading"><span class="eyebrow">FROM YOUR VISITOR BOOK</span><button id="close-dialog" class="icon-button" aria-label="Close visit">×</button></div><div class="viewer-tools">
-    <button id="older-visit" class="text-button" aria-label="Previous visit">&larr; Previous</button>
-    <button id="expand-visit" class="text-button" aria-pressed="false">Full screen</button>
-    <button id="next-visit" class="text-button" aria-label="Next visit">Next &rarr;</button>
-  </div><video id="detail-video" controls playsinline preload="metadata"></video><div class="dialog-body"><p id="detail-time" class="muted small"></p><h2 id="detail-title"></h2><p id="detail-confidence" class="muted"></p><img id="detail-still" alt="Best available still frame from this clip" hidden>
-    <p id="pruned-notice" class="small muted" hidden>Video removed to save storage. Saved identification evidence is below.</p>
-    <p class="notice" id="regional-result" hidden></p><div id="predictions"></div><div id="quick-review" class="dialog-actions">
-      <button id="confirm-guess" class="button primary" type="button" hidden>Confirm bird</button>
-      <button id="change-guess" class="button secondary" type="button">Change bird</button>
-      <button id="mark-no-bird" class="button secondary" type="button">No bird</button>
-    </div><p id="evidence-detail" class="small muted"></p><div id="model-disagreement" class="notice" hidden></div><button id="share-photo" class="button secondary">Download photo</button> <button id="toggle-favorite" class="button secondary" type="button" aria-pressed="false">Save as favorite</button><section class="audio-evidence"><p class="eyebrow">HEARD NEARBY · AUDIO EVIDENCE</p><p id="detail-audio-status" class="muted small"></p><div id="audio-detections"></div><button id="retry-audio" class="text-button" type="button">Analyze clip audio again</button><p class="small muted">A calling bird may be outside the frame. Sound results do not replace the visual identification.</p></section><p id="detail-error" class="error-text"></p><form id="correction-form"><label>Give this visitor a name<input id="correction" list="species-options" maxlength="160" placeholder="e.g. Northern Cardinal"><datalist id="species-options"></datalist></label><div class="dialog-actions"><button class="button primary" type="submit">Save identification</button><button id="clear-correction" class="button secondary" type="button">Use model result</button><button id="retry-clip" class="text-button" type="button">Try classification again</button></div><small>Manual identifications are saved separately from the model’s prediction.</small></form></div></dialog>
+  <dialog id="visit-dialog" aria-labelledby="detail-title">
+    <header class="viewer-tools">
+      <button class="text-button" id="back-to-visits"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg><span>Visitor book</span></button>
+      <span id="recording-count" aria-live="polite"></span>
+      <div class="viewer-navigation">
+        <button id="older-visit" aria-label="Previous visit"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button id="next-visit" aria-label="Next visit"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button id="close-dialog" aria-label="Close visit"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
+      </div>
+    </header>
+    <div class="recording-body">
+      <section class="recording-media" aria-label="Playback">
+        <div class="player-frame">
+          <video id="detail-video" controls playsinline preload="metadata"></video>
+          <img id="detail-still" alt="Best available still frame from this clip" hidden>
+          <button id="expand-visit" aria-label="Full screen" title="Full screen" aria-pressed="false"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button>
+        </div>
+        <p id="pruned-notice" class="small muted" hidden>Video removed to save storage. Saved identification evidence is below.</p>
+        <div class="media-actions">
+          <button id="toggle-favorite" class="button secondary" type="button" aria-pressed="false"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 3 12C-2 5 7-1 12 6c5-7 14-1 9 6Z"/></svg><span>Save to favorites</span></button>
+          <button id="share-photo" class="button secondary"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/></svg>Download photo</button>
+        </div>
+      </section>
+      <section class="recording-info">
+        <div class="recording-meta"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v16H3zM7 3v5m10-5v5M3 10h18"/></svg><span id="detail-time"></span>
+          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h13v12H2zM15 10l7-4v12l-7-4"/></svg><span id="detail-camera"></span></div>
+        <h2 id="detail-title"></h2>
+        <p id="scientific-name"></p>
+        <div id="detail-confidence"></div>
+        <p class="notice" id="regional-result" hidden></p>
+        <h3>Identification</h3>
+        <div id="predictions"></div>
+        <div id="quick-review">
+          <button id="confirm-guess" class="button primary" type="button" hidden>Confirm bird</button>
+          <button id="change-guess" class="button secondary" type="button">Change bird</button>
+          <button id="mark-no-bird" class="text-button" type="button">No bird</button>
+        </div>
+        <div class="analysis-row">
+          <button id="retry-clip" class="text-button" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5v6h6M4 11a8 8 0 1 1 1 6"/></svg>Analyze again</button>
+          <p id="evidence-detail" class="small muted"></p>
+        </div>
+        <div id="model-disagreement" class="notice" hidden></div>
+        <p id="detail-error" class="error-text" role="alert"></p>
+      </section>
+      <div class="recording-bottom">
+        <section class="audio-evidence">
+          <h3><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg>Audio evidence</h3>
+          <p id="detail-audio-status" class="muted small"></p>
+          <div id="audio-detections"></div>
+          <button id="retry-audio" class="text-button" type="button">Analyze clip audio again</button>
+          <p id="sound-note" class="small muted" hidden>A nearby call can come from a different bird.</p>
+        </section>
+        <form id="correction-form">
+          <label for="correction">Visitor name</label>
+          <div class="name-controls">
+            <input id="correction" list="species-options" maxlength="160" placeholder="Enter a species name" required>
+            <datalist id="species-options"></datalist>
+            <button class="button primary" type="submit" aria-label="Save identification">Save name</button>
+          </div>
+          <button id="clear-correction" class="text-button" type="button">Use model result</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <dialog id="update-dialog"><div class="dialog-heading"><span class="eyebrow">YOUR FEEDER, YOUR TIMING</span><button id="close-update" class="icon-button" aria-label="Close update">×</button></div><div class="dialog-body"><h2>Install this update?</h2><p class="muted">The app will briefly stop, back up your journal database and settings, install the reviewed code and Python dependencies, then restart. Archived videos stay in place.</p><p class="small muted">USB helper or boot-service changes require rerunning the Pi installer separately.</p><p id="approved-target" class="small"></p><ul id="approved-commits" class="small"></ul><div class="dialog-actions"><button id="confirm-update" class="button primary">Install update & restart</button><button id="cancel-update" class="button secondary">Not now</button></div></div></dialog>
   <dialog id="cleanup-dialog">

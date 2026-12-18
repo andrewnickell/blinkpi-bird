@@ -355,7 +355,10 @@ async function openVisit(id) {
   if (visit.clip_url) player.src = visit.clip_url;
   else { player.removeAttribute('src'); player.load(); }
   prepareViewer(visit);
-  $('#detail-time').textContent = `${date(visit.seen_at, { dateStyle: 'full', timeStyle: 'short' })} · ${visit.camera}`;
+  $('#detail-time').textContent = date(visit.seen_at, { dateStyle: 'medium', timeStyle: 'short' });
+  $('#detail-camera').textContent = visit.camera;
+  player.poster = visit.thumb_url || '';
+  player.classList.toggle('photo-demo', Boolean(visit.demo && !visit.audio_reference));
   renderDetailIdentification(visit);
   $('#detail-error').textContent = visit.error || '';
   $('#correction-form').hidden = false;
@@ -377,7 +380,9 @@ function renderDetailIdentification(visit) {
     : `Unusual here this time of year: ${unusual.map(common).join(', ')}. Check the recording before confirming.`;
   const reviewing = unusual.length > 0 || needsReview(visit) || !!visit.identification?.disagreement;
   const still = $('#detail-still');
-  still.hidden = !visit.thumb_url || (!reviewing && !!visit.clip_url);
+  still.hidden = !visit.thumb_url || !!visit.clip_url;
+  $('#expand-visit').hidden = !visit.thumb_url && !visit.clip_url;
+  $('#clear-correction').hidden = !(visit.correction || visit.name_override || visit.dismissed);
   if (visit.thumb_url && still.getAttribute('src') !== visit.thumb_url) still.src = visit.thumb_url;
   $('#detail-video').hidden = !visit.clip_url;
   if (!visit.clip_url && !$('#detail-video').paused) $('#detail-video').pause();
@@ -385,7 +390,8 @@ function renderDetailIdentification(visit) {
   $('#retry-clip').hidden = !visit.clip_url || !visit.image_analysis;
   const guesses = visit.predictions.filter(p => !['background', '__background__', 'unknown'].includes(p.species.toLowerCase()));
   const predictions = guesses.slice(0, 3).map(p =>
-    `<div class="prediction"><span>${escape(common(p.species))}</span><span>${Math.round(p.confidence * 100)}%</span></div>`
+    `<div class="prediction"><span>${escape(common(p.species))}</span><span>${Math.round(p.confidence * 100)}%</span>
+      <progress aria-label="${escape(common(p.species))} confidence" value="${Number(p.confidence)}" max="1"></progress></div>`
   ).join('');
   if ($('#predictions').innerHTML !== predictions) $('#predictions').innerHTML = predictions;
   const heard = [...(visit.audio?.detections || [])].sort((a, b) => b.confidence - a.confidence)[0];
@@ -403,13 +409,19 @@ function renderDetailIdentification(visit) {
   const disagreement=visit.identification?.disagreement;
   $('#model-disagreement').hidden=!disagreement;
   $('#model-disagreement').textContent=disagreement?`Seen: ${common(disagreement.visual_species)}. Heard: ${common(disagreement.audio_species)}. ${disagreement.message}`:'';
-  $('#toggle-favorite').textContent=visit.favorite?'? Saved to favorites':'? Save to favorites';
+  $('#toggle-favorite span').textContent = visit.favorite ? 'Saved to favorites' : 'Save to favorites';
   $('#toggle-favorite').setAttribute('aria-pressed',String(visit.favorite));
   $('#detail-title').textContent = common(visit.display_species);
-  $('#detail-confidence').innerHTML = `${confidenceBadge(visit)}<span class="identification-note">${escape(identificationNote(visit))}${visit.duration ? ` · ${visit.duration.toFixed(1)} seconds` : ''}</span>`;
+  const scientific = visit.display_species?.match(/^(.+?)\s+\([^)]+\)$/)?.[1];
+  $('#scientific-name').textContent = scientific || '';
+  $('#detail-confidence').innerHTML = confidenceBadge(visit);
+  if (!predictions) $('#predictions').textContent = identificationNote(visit) || 'No visual match';
+  if (evidence?.legacy) $('#evidence-detail').textContent = visit.demo ? 'Sample scores from the demo.' : 'No supporting frame data saved.';
+  if (!evidence && !visit.correction && !visit.name_override) $('#evidence-detail').textContent = '';
 }
 function renderAudioEvidence(visit) {
   const audio = visit.audio;
+  $('#sound-note').hidden = !audio?.detections?.length;
   $('#detail-audio-status').textContent = visit.demo && !visit.audio_reference ? 'Demo photo clips contain no sound.' : audio ? `${audioLabels[audio.status] || audio.status}${audio.analyzed_seconds ? ` · ${audio.analyzed_seconds.toFixed(1)} seconds analyzed` : ''}${audio.error ? ` · ${audio.error}` : ''}${audio.status === 'ready' && !audio.detections.length ? ' · No bird sounds above your confidence threshold.' : ''}` : visit.audio_reference ? 'Real reference audio, with a waveform cover. Play it, then run BirdNET below to calculate a fresh identification.' : 'Audio has not been queued. Enable clip audio identification in Settings.';
   $('#audio-detections').innerHTML = (audio?.detections || []).map(d => `<button class="heard-detection" data-seek="${Number(d.start_seconds)}"><span>${escape(common(d.species))}<small>${Number(d.start_seconds).toFixed(1)}–${Number(d.end_seconds).toFixed(1)} seconds${visit.clip_url ? ' · play this moment' : ''}</small></span><span>${Math.round(d.confidence * 100)}%</span></button>`).join('');
   $('#audio-detections').querySelectorAll('[data-seek]').forEach(button => button.addEventListener('click', () => { $('#detail-video').currentTime = Number(button.dataset.seek); $('#detail-video').play().catch(error => toast(error.message)); }));
@@ -673,7 +685,9 @@ let connectionFailed = false;
 $('#toggle-favorite').addEventListener('click',()=>action($('#toggle-favorite'),async()=>{
   const visit=state.selectedVisit;
   await api(`/api/visits/${visit.id}/favorite`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({favorite:!visit.favorite})});
-  visit.favorite=!visit.favorite; renderDetailIdentification(visit); await refresh();
+  visit.favorite = !visit.favorite;
+  if (state.selected === visit.id) renderDetailIdentification(visit);
+  await refresh();
 }));
 async function loadRecap() {
   const day=$('#recap-date').value || localDay();
@@ -775,7 +789,7 @@ async function refresh() {
     renderUpdates();
     if (state.selected) {
       const visit = await api(`/api/visits/${state.selected}`);
-      if (visit) { renderAudioEvidence(visit); renderDetailIdentification(visit); }
+      if (visit && visit.id === state.selected) { renderAudioEvidence(visit); renderDetailIdentification(visit); }
     }
     if (connectionFailed) toast('Your journal is connected again.');
     connectionFailed = false;

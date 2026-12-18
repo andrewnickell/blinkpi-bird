@@ -54,6 +54,7 @@ function prepareViewer(visit) {
     playlist = (lists.find(list => list.some(v => v.id === visit.id)) || [visit]).map(v => v.id);
   }
   const index = playlist.indexOf(visit.id);
+  $('#recording-count').textContent = `Recording ${index + 1} of ${playlist.length}`;
   $('#older-visit').disabled = index <= 0;
   $('#next-visit').disabled = index === playlist.length - 1;
   $('#share-photo').hidden = !visit.thumb_url;
@@ -63,6 +64,7 @@ function moveVisit(delta) {
   const id = playlist[playlist.indexOf(state.selected) + delta];
   if (id) openVisit(id);
 }
+$('#back-to-visits').onclick = () => viewer.close();
 $('#older-visit').onclick = () => moveVisit(-1);
 $('#next-visit').onclick = () => moveVisit(1);
 viewer.addEventListener('keydown', event => {
@@ -82,7 +84,10 @@ viewer.addEventListener('touchend', event => {
 }, {passive:true});
 function expandViewer(on) {
   viewer.classList.toggle('expanded', on);
-  $('#expand-visit').textContent = on ? 'Exit full screen' : 'Full screen';
+  const label = on ? 'Exit full screen' : 'Full screen';
+  $('#expand-visit').setAttribute('aria-label', label);
+  $('#expand-visit').title = label;
+  $('#expand-visit path').setAttribute('d', on ? 'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6' : 'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6');
   $('#expand-visit').setAttribute('aria-pressed', String(on));
   viewer.scrollTop = 0;
   if (!on && ownsScreen && document.fullscreenElement === document.documentElement) {
