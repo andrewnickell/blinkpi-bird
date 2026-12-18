@@ -122,7 +122,7 @@ class UpdateManager:
             if not confirmed or not self.token or not secrets.compare_digest(token, self.token) or target != self.snapshot["target"]:
                 raise ValueError("Review and approve the exact update before installing")
             if os.environ.get("BIRD_SUPERVISED") != "1":
-                raise ValueError("Start with blinkpi-bird serve to enable supervised updates and restart")
+                raise ValueError("Start with blinkybird serve to enable supervised updates and restart")
             if self.snapshot["state"] != "available" or not re.fullmatch(r"[0-9a-f]{40,64}", target):
                 raise ValueError("The available update changed. Check again")
             if self.git("status", "--porcelain").stdout.strip():

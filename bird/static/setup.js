@@ -50,7 +50,7 @@
     <div class="setup-row"><span class="eyebrow" id="setup-progress"></span><button class="text-button" id="setup-close">Close</button></div>
     <h2 id="setup-title" tabindex="-1"></h2>
     <div id="setup-pi">
-      <p id="setup-install-note">For automatic clips, run these commands in the Fieldnotes project folder on a supported Pi with 64-bit Raspberry Pi OS. Skip this step for manual imports.</p>
+      <p id="setup-install-note">For automatic clips, run these commands in the blinkybird project folder on a supported Pi with 64-bit Raspberry Pi OS. Skip this step for manual imports.</p>
       <pre id="setup-install">bash scripts/install-pi.sh --capture
 sudo reboot</pre>
       <div id="setup-connect">
@@ -61,7 +61,7 @@ sudo reboot</pre>
     </div>
     <div id="setup-blink" hidden>
       <p>Live view is optional. For live feeds, run this in the project folder on the journal host.</p>
-      <pre>.venv/bin/blinkpi-bird login</pre>
+      <pre>.venv/bin/blinkybird login</pre>
       <p>Enter your Blink details and verification code in that terminal. Then check the sign-in here. USB clips work independently.</p>
     </div>
     <div id="setup-cameras" hidden>

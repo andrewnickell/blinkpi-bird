@@ -649,7 +649,7 @@ function renderUpdates() {
   $('#review-update').hidden = u.state !== 'available';
   $('#review-update').disabled = !u.can_install;
   $('#update-banner').hidden = u.state !== 'available';
-  if (u.state === 'available' && !u.supervised) $('#update-status').textContent += ' Restart using blinkpi-bird serve to enable the installer.';
+  if (u.state === 'available' && !u.supervised) $('#update-status').textContent += ' Restart using blinkybird serve to enable the installer.';
   const last = u.last_install;
   $('#last-install').textContent = last ? `Last installation: ${last.state}. ${last.error || ''}` : 'Automatic checks run every six hours when enabled. Installation always asks first.';
 }
@@ -801,7 +801,7 @@ async function checkTailscale() {
   try {
     const info = await api('/api/tailscale', {cache: 'no-store'});
     const messages = {
-      missing: 'Install Tailscale on the device running Fieldnotes.',
+      missing: 'Install Tailscale on the device running blinkybird.',
       unavailable: 'The Tailscale service did not respond. Check that it is running.',
       login: 'Sign in to Tailscale on this device.',
       approval: 'A network administrator needs to approve this device.',
@@ -818,7 +818,7 @@ async function checkTailscale() {
     $('#tail-instructions').hidden = !needsSetup;
     $('#tail-instructions').textContent = linux
       ? 'Run the following on your Pi and follow the sign-in link. Then check the connection again.'
-      : 'Open the Tailscale app on the computer running Fieldnotes, sign in, and connect. Then check again.';
+      : 'Open the Tailscale app on the computer running blinkybird, sign in, and connect. Then check again.';
     const command = $('#tail-command');
     command.hidden = !linux || !needsSetup;
     command.textContent = (info.state === 'missing' ? 'curl -fsSL https://tailscale.com/install.sh | sh\n' : '') + 'sudo tailscale up';

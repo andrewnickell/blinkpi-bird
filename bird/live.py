@@ -40,7 +40,7 @@ class LiveView:
         if time.monotonic() - self.last_start < 60:
             raise ValueError("Please wait a minute between live-view sessions")
         if not self.settings.resolve(self.settings.config.blink_auth_path).exists():
-            raise ValueError("Run blinkpi-bird login on the Pi to connect your Blink account")
+            raise ValueError("Run blinkybird login on the Pi to connect your Blink account")
         self.last_start = time.monotonic()
         self.camera = camera or self.settings.config.live_camera
         self.frame, self.error, self.state = None, None, "connecting"
@@ -69,7 +69,7 @@ class LiveView:
 
     async def discover(self):
         if not self.status()["configured"]:
-            raise ValueError("Run blinkpi-bird login on the Pi to connect your Blink account")
+            raise ValueError("Run blinkybird login on the Pi to connect your Blink account")
         if self.state in {"connecting", "streaming"} or self.camera_lock.locked():
             raise ValueError("Camera discovery is busy or a live session is open")
         async with self.camera_lock:

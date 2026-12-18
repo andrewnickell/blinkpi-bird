@@ -5,8 +5,8 @@ The SM2 records motion clips to that storage. We loop-mount the same
 backing image read-only, find new clips, validate them, and push them
 to one or more destinations (SMB share, rclone remote, ...).
 
-BlinkPi Bird embeds this capture engine in its application process. The
-blinkpi-bird command serves capture, viewing, and local classification together.
+blinkybird embeds this capture engine in its application process. The
+blinkybird command serves capture, viewing, and local classification together.
 The legacy upstream web server and CLI entry points are not installed.
 
 Library entry point:

@@ -59,6 +59,8 @@ def main():
                 page.goto(url)
                 page.get_by_text("Good things come to those who watch.").wait_for()
                 manifest = httpx.get(url + page.locator('link[rel=manifest]').get_attribute('href')).json()
+                assert manifest['name'] == manifest['short_name'] == page.title() == 'blinkybird'
+                expect(page.locator('.brand')).to_have_text('blinkybird')
                 assert manifest['display'] == 'standalone' and manifest['start_url'] == '/'
                 for icon in manifest['icons']:
                     assert httpx.get(url + icon['src']).content.startswith(b'\x89PNG')
@@ -244,6 +246,7 @@ def main():
                 expect(page.locator('#expand-visit')).to_have_attribute('aria-pressed', 'true')
                 with page.expect_download() as exported:
                     page.locator('#share-photo').click()
+                assert exported.value.suggested_filename.startswith('blinkybird-')
                 assert exported.value.path().read_bytes().startswith(b'\xff\xd8')
                 first = page.locator('#detail-time').inner_text()
                 page.locator('#next-visit').click()

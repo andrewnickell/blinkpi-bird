@@ -1,4 +1,4 @@
-# BlinkPi Bird · Fieldnotes
+# blinkybird
 
 A standalone extension of BlinkPi for Raspberry Pi 4: built-in USB capture, a feeder journal, clip playback, local species identification, a species collection, corrections, and optional Blink live view. The actual BlinkPi capture source is included in this project. You install and open one application; no separate BlinkPi server or address is needed.
 
@@ -28,14 +28,14 @@ Under Settings, **Journal backups** exports a ZIP containing the database, manua
 
 - **Species → Backyard life list** records first encounters, the tenth species, the hundredth identified sighting, the most frequent visitor this month and the first returning species in spring. Set latitude under Identification for Southern Hemisphere seasons.
 - **Daily recap → Browse sightings by date** marks recorded visits with dots. Choose a date to see the week ending that day, including new arrivals, regular visitors and favorite photos. The activity map covers the full history of identified birds. All three views follow the camera picker.
-- **Open a visit** to download its best still as a JPEG with the bird's name, local date and Fieldnotes signature. Swipe sideways, use arrow keys or tap Previous and Next within the current results. Full screen expands the viewer to the window when browser fullscreen is unavailable.
+- **Open a visit** to download its best still as a JPEG with the bird's name, local date and blinkybird signature. Swipe sideways, use arrow keys or tap Previous and Next within the current results. Full screen expands the viewer to the window when browser fullscreen is unavailable.
 - **Settings → System** includes a three-step setup guide and a Pi health panel. Sign in to Blink from the Pi terminal. Backlog estimates use recent processing times since startup and exclude pauses. The app follows the device's light or dark appearance.
 - **Install on your phone** by opening the private HTTPS journal in a browser, then choosing Install app or Add to Home Screen. On iPhone, use Safari's Share menu. The Pi must be reachable to view visits. The app does not cache recordings for offline use.
 - **Optional wildlife detection** uses a second local model only when the bird model has no accepted visual match. Run `python scripts/download_wildlife_model.py` in the project environment, then enable it under **Settings → Identification**. Choose **Other wildlife** in the evidence filter. See [model details and limitations](THIRD_PARTY.md).
 
 ## Explore without a camera
 
-Choose **Try demo mode** in the empty journal, or **Enter demo mode** under Settings. You can also start with `blinkpi-bird serve --demo`.
+Choose **Try demo mode** in the empty journal, or **Enter demo mode** under Settings. You can also start with `blinkybird serve --demo`.
 
 Demo mode includes six photo visits across two sample cameras. Use the top-right camera selector to switch between Feeder, Garden, and All cameras. The latest visit, counts, visitor book, species collection, and daily recap follow that selection. Discoveries still mark the first sighting or sound across the whole backyard. Live playback uses one feed at a time. FFmpeg turns the bundled USFWS photographs into short still clips with sample scores. Photo credits are in [THIRD_PARTY.md](THIRD_PARTY.md).
 
@@ -66,7 +66,7 @@ The app checks its own Git `origin` branch every six hours when **Automatically 
 
 When an update is available, review the commit list and choose **Install update & restart**. **Not now** leaves your checkout unchanged. Approval is tied to the exact reviewed commit. Installation refuses dirty worktrees, diverged/local history, a changed target, active live view, or active clip processing. It never force-pulls over edits.
 
-Start with `blinkpi-bird serve` to enable supervised updates. On approval the app shuts down, backs up its journal database and settings under `data/updates/backups`, fast-forwards to the approved commit, installs Python dependencies for the features already present, checks imports/dependencies, and restarts. If installation fails after the code changes, it attempts to restore the previous code and dependencies. The saved result appears in Settings. Database/schema changes are not automatically rolled back; the backup is available for manual recovery.
+Start with `blinkybird serve` to enable supervised updates. On approval the app shuts down, backs up its journal database and settings under `data/updates/backups`, fast-forwards to the approved commit, installs Python dependencies for the features already present, checks imports/dependencies, and restarts. If installation fails after the code changes, it attempts to restore the previous code and dependencies. The saved result appears in Settings. Database/schema changes are not automatically rolled back; the backup is available for manual recovery.
 
 Git must be installed, `origin` must be configured, and the checked-out branch must exist on the remote. A regular clone of this public repository needs no sign-in to fetch updates. Checks are optional; installation always needs approval. Updates track this app’s own repository, not upstream BlinkPi, so your added features are preserved. Changes to the installed root USB helper or system services require rerunning `bash scripts/install-pi.sh --capture`; the web updater never silently changes host configuration.
 
@@ -138,7 +138,7 @@ The Pi 4 uses its USB-C gadget port, not its USB-A host ports. Provide adequate 
 
 USB gadget enumeration, Pi 4 cabling, camera behavior, and Pi inference speed still need physical validation. If LiteRT has no matching wheel, check `uname -m` is `aarch64` and use a supported Python.
 
-To install the dashboard/classifier without changing USB or boot configuration, omit `--capture`, then start `.venv/bin/blinkpi-bird serve --host 0.0.0.0` manually. Manual imports work on other computers too.
+To install the dashboard/classifier without changing USB or boot configuration, omit `--capture`, then start `.venv/bin/blinkybird serve --host 0.0.0.0` manually. Manual imports work on other computers too.
 
 1. Choose **Import a clip** to add a feeder MP4. Processing starts automatically.
 2. Open the visit to play it, inspect predictions, and correct the species.
@@ -169,7 +169,7 @@ Built-in capture preserves BlinkPi’s exact UTC timestamps and camera names. In
 On the Pi, sign in locally:
 
 ```bash
-.venv/bin/blinkpi-bird login
+.venv/bin/blinkybird login
 ```
 
 The library prompts for Blink credentials and any two-factor code in the terminal. The saved `data/blink-auth.json` contains sensitive account/session information, may contain credentials, is ignored by Git, and is owner-only on Linux. Protect the Pi and backups.
@@ -177,6 +177,8 @@ The library prompts for Blink credentials and any two-factor code in the termina
 Restart the app after login. Choose **Load Blink cameras** on the live panel, pick a camera, and select **Open live view**. To change what the panel opens by default, set **Default live camera** in Settings. The live panel choice applies to the current page. One cloud session is shared among viewers and stops after 90 seconds. To switch cameras, stop the current session and wait until 60 seconds have passed since it started. Closing a tab may leave the session running until its limit.
 
 Actual camera support and latency still need testing. The unofficial Blink API can change. Local classification does not use this cloud connection.
+
+The previous `blinkpi-bird` command remains available for existing installations. The service names and backup format are unchanged.
 
 ## Start at boot
 
@@ -206,7 +208,7 @@ source .venv/bin/activate
 python -m pip install -e '.[test,live,inference]'
 python scripts/download_model.py
 # Install ffmpeg and ffprobe separately; both must be on PATH.
-blinkpi-bird serve
+blinkybird serve
 ```
 
 Open `http://127.0.0.1:8088`. Without model/runtime, clips still import and play, with an explicit model-setup state. Invalid videos retain an error and can be retried. Imports are limited to 200 MB; processing accepts videos up to ten minutes.
@@ -226,11 +228,11 @@ Additional tests use real temporary Git remotes to verify fetch-only checks, exa
 
 ## Private access with Tailscale
 
-Open **Settings → System → Tailscale** on an existing installation. Follow the setup steps on the machine running Fieldnotes. For a new Pi, add `--tailscale` to the installer options you already want, for example `bash scripts/install-pi.sh --capture --audio --tailscale`. This uses the [official Linux installer](https://tailscale.com/docs/install/linux) if needed, starts the service and prompts for sign-in on the Pi.
+Open **Settings → System → Tailscale** on an existing installation. Follow the setup steps on the machine running blinkybird. For a new Pi, add `--tailscale` to the installer options you already want, for example `bash scripts/install-pi.sh --capture --audio --tailscale`. This uses the [official Linux installer](https://tailscale.com/docs/install/linux) if needed, starts the service and prompts for sign-in on the Pi.
 
-Connect your phone to the same Tailscale network. Choose **Check connection**, copy the journal address, then try it on your phone over cellular. Fieldnotes checks the local client when you open System or refresh the connection. It cannot verify your phone's access rules.
+Connect your phone to the same Tailscale network. Choose **Check connection**, copy the journal address, then try it on your phone over cellular. blinkybird checks the local client when you open System or refresh the connection. It cannot verify your phone's access rules.
 
-The Pi service normally listens on all interfaces, including the LAN. To keep Fieldnotes bound to loopback, use the private [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) HTTPS command shown in Settings with a free endpoint. Fieldnotes prefers a matching private HTTPS address when available. Keep Funnel and router port forwarding off. Restrict access to trusted devices because anyone who can reach the journal can change settings and view recordings.
+The Pi service normally listens on all interfaces, including the LAN. To keep blinkybird bound to loopback, use the private [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) HTTPS command shown in Settings with a free endpoint. blinkybird prefers a matching private HTTPS address when available. Keep Funnel and router port forwarding off. Restrict access to trusted devices because anyone who can reach the journal can change settings and view recordings.
 
 ## Data and access
 

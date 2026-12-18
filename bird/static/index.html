@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eff0e8">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121c17">
-  <title>Fieldnotes · BlinkPi Bird</title>
+  <title>blinkybird</title>
   <link rel="icon" href="/static/bird.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/journal.css">
@@ -20,7 +20,7 @@
 </head>
 <body>
   <aside class="rail">
-    <a class="brand" href="/" aria-label="Fieldnotes home"><img src="/static/bird.svg" alt="" width="44" height="44"><span>fieldnotes<small>BLINKPI BIRD</small></span></a>
+    <a class="brand" href="/" aria-label="blinkybird home"><img src="/static/bird.svg" alt="" width="44" height="44"><span>blinkybird</span></a>
     <p class="eyebrow rail-label">LOCAL BACKYARD VIEWER</p>
     <nav aria-label="Main navigation">
       <button class="nav active" data-page="journal" aria-label="Feeder journal"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M10 9l5 3-5 3z"/></svg><span>Feeder journal</span><small>Journal</small></button>
@@ -88,7 +88,7 @@
         <div class="form-row"><label>Check for clips every (seconds)<input name="poll_seconds" type="number" min="10" max="3600" required></label><label>Keep archived clips on USB (days)<input name="usb_retention_days" type="number" min="1" max="90" required><small>Nightly cleanup only removes clips after verifying a copy in your journal. Your journal archive is kept.</small></label></div>
         <fieldset class="camera-settings">
           <legend>Blink cameras</legend>
-          <label>Default live camera<input name="live_camera" list="blink-camera-options" maxlength="100" placeholder="First available camera"><datalist id="blink-camera-options"></datalist><small>Choose a camera or enter its exact Blink name. Sign in on the Pi with <code>blinkpi-bird login</code>.</small></label>
+          <label>Default live camera<input name="live_camera" list="blink-camera-options" maxlength="100" placeholder="First available camera"><datalist id="blink-camera-options"></datalist><small>Choose a camera or enter its exact Blink name. Sign in on the Pi with <code>blinkybird login</code>.</small></label>
           <button type="button" id="refresh-settings-cameras" class="button secondary">Load Blink cameras</button>
         </fieldset>
         <fieldset class="camera-settings"><legend>Per-camera analysis</legend>
@@ -150,7 +150,7 @@
         </div>
         <div data-panel="system" hidden>
           <section class="settings-card" id="pi-health"></section>
-          <section class="settings-card"><h2>Fieldnotes on your home screen</h2><p id="install-guide" class="small muted">Open your browser menu and choose Install app or Add to Home Screen. On iPhone, use Safari's Share menu.</p><button type="button" id="install-app" class="button primary" hidden>Install Fieldnotes</button></section>
+          <section class="settings-card"><h2>blinkybird on your home screen</h2><p id="install-guide" class="small muted">Open your browser menu and choose Install app or Add to Home Screen. On iPhone, use Safari's Share menu.</p><button type="button" id="install-app" class="button primary" hidden>Install blinkybird</button></section>
           <section class="settings-card" id="remote-access">
             <h2>Tailscale</h2>
             <p id="tail-status" role="status">Check this device’s private connection.</p>
@@ -184,7 +184,7 @@
         </div>
       </form>
     </section>
-    <footer>Fieldnotes <span>·</span> A closer look at the everyday wild.</footer>
+    <footer>blinkybird <span>·</span> A closer look at the everyday wild.</footer>
   </main>
   <dialog id="bird-profile"><div class="dialog-heading"><h2 id="bird-name"></h2><button class="icon-button" id="close-bird" aria-label="Close profile">&times;</button></div>
     <div class="dialog-body"><p id="bird-history"></p><p id="bird-fact"></p><div class="visit-grid" id="bird-highlights"></div><div id="bird-calls"></div><button class="button primary" id="bird-visits">View all visits</button></div>

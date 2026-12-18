@@ -16,6 +16,8 @@ live = ["blinkpy==0.26.0"]
 inference = ["ai-edge-litert==2.5.0"]
 
 [project.scripts]
+blinkybird = "bird.cli:main"
+# Keep installed Pi services and existing scripts working.
 blinkpi-bird = "bird.cli:main"
 
 [tool.setuptools.package-data]

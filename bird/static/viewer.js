@@ -128,11 +128,11 @@ $('#share-photo').onclick = async () => {
     pen.fillText(date(visit.seen_at, {dateStyle:'long',timeStyle:'short'}), 36, 114, 680);
     pen.font = 'italic 32px Georgia, serif';
     pen.textAlign = 'right';
-    pen.fillText('fieldnotes', 964, 114);
+    pen.fillText('blinkybird', 964, 114);
     const file = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .94));
     const link = document.createElement('a');
     link.href = URL.createObjectURL(file);
-    link.download = 'fieldnotes-' + localDay(new Date(visit.seen_at)) + '-' + visit.id.slice(0, 8) + '.jpg';
+    link.download = 'blinkybird-' + localDay(new Date(visit.seen_at)) + '-' + visit.id.slice(0, 8) + '.jpg';
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   } catch { $('#detail-error').textContent = 'Could not prepare this photo. Check that the still is available.'; }
@@ -140,7 +140,7 @@ $('#share-photo').onclick = async () => {
 
 const installButton = $('#install-app');
 if (!window.isSecureContext) {
-  $('#install-guide').textContent = 'For installation, open Fieldnotes over HTTPS on your phone using Tailscale Serve below. Then choose Install app or Add to Home Screen from the browser menu.';
+  $('#install-guide').textContent = 'For installation, open blinkybird over HTTPS on your phone using Tailscale Serve below. Then choose Install app or Add to Home Screen from the browser menu.';
 } else {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   window.addEventListener('beforeinstallprompt', event => {
@@ -153,7 +153,7 @@ if (!window.isSecureContext) {
   });
   const installed = () => {
     installButton.hidden = true;
-    $('#install-guide').textContent = 'Fieldnotes is installed. Keep your Pi connected to view the journal.';
+    $('#install-guide').textContent = 'blinkybird is installed. Keep your Pi connected to view the journal.';
   };
   if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) installed();
   window.addEventListener('appinstalled', installed);

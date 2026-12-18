@@ -33,8 +33,8 @@ if $audio; then
   .venv/bin/python -c 'from bird.config import Settings; from pathlib import Path; Settings(Path(".")).save({"audio_enabled": True})'
 fi
 .venv/bin/python -c 'from bird.config import Settings; from pathlib import Path; Settings(Path("."))'
-echo 'Installed. Start: .venv/bin/blinkpi-bird serve --host 0.0.0.0'
-echo 'Optional Blink live sign-in: .venv/bin/blinkpi-bird login'
+echo 'Installed. Start: .venv/bin/blinkybird serve --host 0.0.0.0'
+echo 'Optional Blink live sign-in: .venv/bin/blinkybird login'
 if $capture; then
   sudo .venv/bin/python scripts/configure_pi.py --home "$PWD" --user "$(id -un)"
   .venv/bin/python -c 'from bird.config import Settings; from pathlib import Path; Settings(Path(".")).save({"capture_enabled": True})'
@@ -50,5 +50,5 @@ if $tailscale_setup; then
   if ! tailscale status --json | .venv/bin/python -c 'import json,sys; sys.exit(json.load(sys.stdin).get("BackendState") != "Running")'; then
     sudo tailscale up
   fi
-  echo 'Open Settings > System > Tailscale in Fieldnotes to check the connection and copy your journal link.'
+  echo 'Open Settings > System > Tailscale in blinkybird to check the connection and copy your journal link.'
 fi

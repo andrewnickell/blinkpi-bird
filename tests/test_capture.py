@@ -132,7 +132,7 @@ def test_service_plan_has_one_app_no_http_bridge_and_fixed_privileges():
     assert 'blinkpi-bird.service' in units
     assert 'blinkpi-bird-gadget.service' in units
     assert 'blinkpi-bird-cleanup.timer' in units
-    assert 'blinkpi-bird serve' in units['blinkpi-bird.service']
+    assert 'blinkybird serve' in units['blinkpi-bird.service']
     assert 'bub-web' not in ''.join(units.values())
     assert '8080' not in ''.join(units.values())
     assert '*' not in rules

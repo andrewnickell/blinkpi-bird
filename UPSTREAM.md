@@ -1,4 +1,4 @@
-# BlinkPi inside BlinkPi Bird
+# BlinkPi inside blinkybird
 
 This project includes and extends the actual [OVR92/BlinkPi](https://github.com/OVR92/BlinkPi) capture engine. It is not an HTTP client wrapping a separately installed BlinkPi instance.
 

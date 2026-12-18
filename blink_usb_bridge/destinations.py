@@ -43,7 +43,7 @@ class Destination(ABC):
         """Cheap pre-flight check: is this destination ready right now?"""
 
     def push_clip(self, local_path, target_filename, clip):
-        """Metadata-aware destination hook added by BlinkPi Bird.
+        """Metadata-aware destination hook added by blinkybird.
 
         Existing SMB/rclone destinations keep their original behavior. The local
         journal uses the parsed UTC timestamp and camera without filename guessing.

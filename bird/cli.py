@@ -35,7 +35,7 @@ async def login(settings):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="BlinkPi Bird local journal")
+    parser = argparse.ArgumentParser(description="blinkybird local journal")
     parser.add_argument("command", nargs="?", choices=["serve", "login", "_serve"], default="serve")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8088)

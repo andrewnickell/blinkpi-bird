@@ -151,7 +151,7 @@ def create_app(root=None, start_worker=True):
         pipeline.close()
         updates.close()
 
-    app = FastAPI(title="BlinkPi Bird", lifespan=lifespan)
+    app = FastAPI(title="blinkybird", lifespan=lifespan)
     app.state.settings, app.state.store, app.state.pipeline, app.state.live = settings, store, pipeline, live
     app.state.demo, app.state.updates = demo, updates
 
@@ -313,7 +313,7 @@ def create_app(root=None, start_worker=True):
     @app.post("/api/updates/install")
     async def install_update(body: UpdateApproval, background: BackgroundTasks):
         if not hasattr(app.state, "request_shutdown"):
-            raise HTTPException(409, "Start with blinkpi-bird serve to enable supervised updates")
+            raise HTTPException(409, "Start with blinkybird serve to enable supervised updates")
         if pipeline.capture.running or pipeline.audio.running or pipeline.demo_audio.running or live.state in {"connecting", "streaming"} or store.rows("SELECT id FROM visits WHERE status='processing' LIMIT 1"):
             raise HTTPException(409, "Wait for video/audio processing to finish and stop live view before updating")
         try:

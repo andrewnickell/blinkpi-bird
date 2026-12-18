@@ -22,7 +22,7 @@ def render(root: Path, user: str):
     helper = "/usr/local/libexec/blinkpi-bird-usb"
     units = {
         "blinkpi-bird-gadget.service": f"""[Unit]
-Description=BlinkPi Bird USB capture device
+Description=blinkybird USB capture device
 After=systemd-modules-load.service
 Before=blinkpi-bird.service
 
@@ -36,7 +36,7 @@ ExecStop=/sbin/modprobe -r g_mass_storage
 WantedBy=multi-user.target
 """,
         "blinkpi-bird.service": f"""[Unit]
-Description=BlinkPi Bird capture and birdwatching application
+Description=blinkybird capture and birdwatching application
 After=network-online.target blinkpi-bird-gadget.service
 Wants=network-online.target blinkpi-bird-gadget.service
 
@@ -44,7 +44,7 @@ Wants=network-online.target blinkpi-bird-gadget.service
 Type=simple
 User={user}
 WorkingDirectory={root}
-ExecStart={root}/.venv/bin/blinkpi-bird serve --home {root} --host 0.0.0.0 --port 8088
+ExecStart={root}/.venv/bin/blinkybird serve --home {root} --host 0.0.0.0 --port 8088
 Restart=on-failure
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
@@ -55,7 +55,7 @@ UMask=0077
 WantedBy=multi-user.target
 """,
         "blinkpi-bird-cleanup.service": f"""[Unit]
-Description=BlinkPi Bird archived USB buffer cleanup
+Description=blinkybird archived USB buffer cleanup
 After=blinkpi-bird-gadget.service
 
 [Service]
@@ -64,7 +64,7 @@ ExecStart={helper} cleanup
 TimeoutStartSec=15min
 """,
         "blinkpi-bird-cleanup.timer": """[Unit]
-Description=BlinkPi Bird nightly USB buffer maintenance
+Description=blinkybird nightly USB buffer maintenance
 
 [Timer]
 OnCalendar=*-*-* 03:00:00
@@ -76,7 +76,7 @@ Unit=blinkpi-bird-cleanup.service
 WantedBy=timers.target
 """,
     }
-    sudoers = f"""# BlinkPi Bird: fixed root-owned USB helper actions only. No arbitrary paths.
+    sudoers = f"""# blinkybird: fixed root-owned USB helper actions only. No arbitrary paths.
 {user} ALL=(root) NOPASSWD: {helper} mount, {helper} unmount, {helper} refresh
 """
     return units, sudoers
@@ -96,7 +96,7 @@ def boot_values(cmdline, config):
         raise ValueError("Remove the existing dwc2 host-mode overlay before enabling USB capture")
     if not re.search(r"^\s*dtoverlay=dwc2,dr_mode=peripheral\s*$", config, re.M):
         config = re.sub(r"^\s*dtoverlay=dwc2(?:,[^\n]*)?\n?", "", config, flags=re.M)
-        config = config.rstrip() + "\n\n# BlinkPi Bird integrated USB capture\n[all]\ndtoverlay=dwc2,dr_mode=peripheral\n"
+        config = config.rstrip() + "\n\n# blinkybird integrated USB capture\n[all]\ndtoverlay=dwc2,dr_mode=peripheral\n"
     return " ".join(words) + "\n", config
 
 
@@ -121,7 +121,7 @@ def install(root, user, size_gb):
         cmdline_path, config_path = Path("/boot/cmdline.txt"), Path("/boot/config.txt")
     cmdline, config = boot_values(cmdline_path.read_text(), config_path.read_text())
     helper_source = root / "scripts" / "usb_helper.py"
-    if not helper_source.is_file() or not (root / ".venv/bin/blinkpi-bird").is_file():
+    if not helper_source.is_file() or not (root / ".venv/bin/blinkybird").is_file():
         raise RuntimeError("Install the application dependencies before configuring capture")
     data = root / "data" / "capture"
     data.mkdir(parents=True, exist_ok=True)
