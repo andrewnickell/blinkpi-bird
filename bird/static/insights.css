@@ -1,0 +1,63 @@
+.insight-box {
+  margin: 22px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  padding: clamp(12px, 2vw, 24px);
+  overflow-wrap: anywhere;
+}
+.insight-box .eyebrow { margin: 0 0 6px; }
+.insight-box .small { margin: 5px 0 16px; }
+.insight-box button:not(.visit-card) {
+  background: transparent;
+  color: var(--pine);
+  border: none;
+  padding: 3px 0;
+  text-align: left;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--moss);
+  text-underline-offset: 3px;
+}
+.insight-box button:not(.visit-card):hover { text-decoration-color: currentColor; }
+.insight-box summary { cursor: pointer; color: var(--pine); margin-top: 12px; font-size: 14px; }
+.life-milestones, .first-birds, .week-lists {
+  display: grid;
+  gap: 12px 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.life-milestones {
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.life-milestones small { display: block; margin-bottom: 4px; color: var(--secondary); }
+.life-milestones strong { font: 17px/1.35 Georgia, serif; }
+.first-birds { margin-top: 10px; }
+.first-birds span, .week-lists small { color: var(--secondary); font-size: 12px; }
+.first-birds span, .week-lists [data-visit] { display: block; }
+.week-lists h3 { font-size: 19px; margin: 0 0 5px; }
+.week-lists { border-top: 1px solid var(--line); padding: 14px 0 0; font-size: 14px; }
+.activity-map { table-layout: fixed; width: 100%; border-spacing: 3px; }
+.activity-map th { text-align: left; font-size: 12px; color: var(--secondary); font-weight: 500; }
+.activity-map th:first-child { width: 34px; }
+.activity-map td { background: var(--pine); border-radius: 3px; height: 26px; cursor: crosshair; }
+.activity-map td:hover { outline: 2px solid var(--ink); }
+.activity-map .heat-0 { background: var(--surface); }
+.activity-map .heat-1 { opacity: .28; }
+.activity-map .heat-2 { opacity: .52; }
+.activity-map .heat-3 { opacity: .76; }
+.insight-box .activity-reading { color: var(--pine); margin: 10px 0 0; font-variant-numeric: tabular-nums; }
+@media (max-width: 1000px) {
+  .life-milestones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .week-lists, .first-birds { grid-template-columns: minmax(0, 1fr); }
+  .life-milestones { padding: 10px; gap: 10px; }
+  .life-milestones strong { font-size: 15px; }
+  .activity-map { border-spacing: 2px; }
+  .activity-map th { font-size: 10px; }
+  .activity-map th:first-child { width: 25px; }
+  .activity-map td { height: 21px; }
+}

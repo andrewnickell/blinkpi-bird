@@ -27,6 +27,8 @@ from .updates import UpdateManager
 from .library import Library
 from .regional import RegionalCheck
 from . import tailscale
+from .insights import insights
+from .setup import system_health
 from .backups import BackupManager
 
 
@@ -52,6 +54,7 @@ class SettingsUpdate(BaseModel):
     auto_cleanup: bool = False
     live_camera: str = Field(default="", max_length=100)
     auto_update_check: bool = True
+    wildlife_enabled: bool = False
     audio_enabled: bool = False
     audio_confidence_threshold: float = Field(default=.8, ge=.1, le=.99)
     audio_max_seconds: int = Field(default=30, ge=3, le=120)
@@ -175,6 +178,8 @@ def create_app(root=None, start_worker=True):
                 "naming_threshold": cfg.confidence_threshold,
                 "regional_installed": (settings.resolve("models/birdnet-range.tflite").is_file()
                                        and settings.resolve(cfg.audio_labels_path).is_file()),
+                "wildlife_installed": all(settings.resolve("models/" + f).is_file()
+                                          for f in ("wildlife.tflite", "wildlife-labels.txt")),
                 "model_installed": model_ok, "runtime_available": Classifier.runtime_available(),
                 "ffmpeg_available": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
                 "capture": pipeline.capture.status(), "import_error": pipeline.import_error,
@@ -246,7 +251,7 @@ def create_app(root=None, start_worker=True):
     def save_settings(body: SettingsUpdate):
         was_audio_enabled = settings.config.audio_enabled
         values = body.model_dump()
-        for field in ("camera_profiles", "storage_budget_gb", "auto_cleanup", "latitude", "longitude"):
+        for field in ("camera_profiles", "storage_budget_gb", "auto_cleanup", "latitude", "longitude", "wildlife_enabled"):
             if field not in body.model_fields_set:
                 values.pop(field)
         try:
@@ -335,7 +340,7 @@ def create_app(root=None, start_worker=True):
         return {'visits': decorate(library().query(limit=200, camera=camera)['visits'])}
 
     @app.get('/api/library')
-    def search_library(search: str = Query(default='', max_length=160), modality: str = Query(default='all', pattern='^(all|video|audio|both)$'),
+    def search_library(search: str = Query(default='', max_length=160), modality: str = Query(default='all', pattern='^(all|video|audio|both|wildlife)$'),
                        species: str = Query(default='', max_length=160), camera: str = Query(default='', max_length=100),
                        date_from: str = '', date_to: str = '', offset_minutes: int = Query(default=0, ge=-840, le=840),
                        review: bool = False, favorite: bool = False, sort: str = Query(default='newest', pattern='^(newest|oldest|confidence)$'),
@@ -354,13 +359,26 @@ def create_app(root=None, start_worker=True):
         return {'discoveries': library().discoveries(camera)}
 
     @app.get('/api/recap')
-    def daily_recap(camera: str = "", day: str = '', offset_minutes: int = Query(default=0, ge=-840, le=840)):
+    def daily_recap(zone_name: str = Query(default="", max_length=100), camera: str = "", day: str = '', offset_minutes: int = Query(default=0, ge=-840, le=840)):
         try:
-            result = library().recap(day, offset_minutes, camera)
+            result = library().recap(day, offset_minutes, camera, zone_name)
             decorate(result['highlights'])
             return result
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.get('/api/insights')
+    def journal_insights(zone_name: str = Query(default="", max_length=100), camera: str = "", day: str = '', offset_minutes: int = Query(default=0, ge=-840, le=840)):
+        try:
+            result = insights(library(), day, offset_minutes, camera, settings.config.latitude, zone_name)
+            decorate(result['highlights'])
+            return result
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get('/api/system/health')
+    def health():
+        return system_health(pipeline, active_store(), live)
 
     @app.get("/api/species")
     def species(camera: str = "", source: str = Query(default="visual", pattern="^(visual|audio|all)$")):
@@ -609,6 +627,10 @@ def create_app(root=None, start_worker=True):
     @app.get("/")
     def index():
         return FileResponse(static / "index.html")
+
+    @app.get("/sw.js")
+    def service_worker():
+        return FileResponse(static / "sw.js", media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
     app.mount("/static", StaticFiles(directory=static), name="static")
     return app

@@ -11,7 +11,7 @@ import threading
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
-from .identification import accepted_models, identify
+from .identification import accepted_models, identify, is_wildlife
 
 
 def _common(name):
@@ -31,10 +31,16 @@ def _timestamp(value):
         return None
 
 
-def _bounds(day_from, day_to, offset_minutes):
+def _bounds(day_from, day_to, offset_minutes, zone_name=""):
     if not isinstance(offset_minutes, int) or not -840 <= offset_minutes <= 840:
         raise ValueError("Timezone offset must be between -840 and 840 minutes")
     zone = timezone(timedelta(minutes=-offset_minutes))
+    if zone_name:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+        try:
+            zone = ZoneInfo(zone_name)
+        except (ValueError, ZoneInfoNotFoundError):
+            pass  # Fixed offset fallback for hosts without timezone data.
     try:
         start_day = date.fromisoformat(day_from) if day_from else None
         end_day = date.fromisoformat(day_to) if day_to else None
@@ -85,6 +91,7 @@ class Library:
             row["name_override"] = labels.get(row["id"])
             row["identification"] = identify(row, self.visual_threshold, self.audio_threshold)
             row["display_species"] = row["identification"]["name"]
+            row["wildlife"] = is_wildlife(row["display_species"])
             row["clip_url"] = f"/media/{row['id']}/clip"
             row["thumb_url"] = f"/media/{row['id']}/thumb" if row.get("thumb") else None
             result.append(row)
@@ -98,9 +105,9 @@ class Library:
         if not visit.get("audio_reference"):
             result = ({"name": visit["correction"], "confidence": None} if visit.get("correction")
                       else accepted_models(visit, self.visual_threshold, self.audio_threshold)["visual"])
-            if result:
+            if result and not is_wildlife(result["name"]):
                 observed[("visual", _name_key(result["name"]))] = {"name": result["name"], "source": "visual", "label": "Seen", "confidence": result.get("confidence")}
-        if visit.get("name_override"):
+        if visit.get("name_override") and not is_wildlife(visit["name_override"]):
             name = visit["name_override"]
             observed[("audio", _name_key(name))] = {"name": name, "source": "audio", "label": "Heard", "confidence": None}
         else:
@@ -150,6 +157,7 @@ class Library:
                     "needs_review": visit["identification"].get("needs_review", False),
                     "score": visit["identification"].get("confidence") or (1.0 if visit["identification"]["source"] == "manual" else 0),
                     "display_species": visit["display_species"], "observations": observations,
+                    "wildlife": visit["wildlife"],
                     "modalities": modalities, "demo": visit.get("demo", False), "thumb": bool(visit.get("thumb")),
                     "search": " ".join([visit["display_species"], visit["camera"], *names, *candidates]).casefold()})
             last_id = raw[-1]["id"]
@@ -243,8 +251,8 @@ class Library:
 
     def query(self, search="", modality="all", species="", camera="", date_from="", date_to="", offset_minutes=0,
               review=False, favorite=False, sort="newest", limit=60, offset=0):
-        if modality not in {"all", "audio", "video", "both"}:
-            raise ValueError("Modality must be all, audio, video, or both")
+        if modality not in {"all", "audio", "video", "both", "wildlife"}:
+            raise ValueError("Modality must be all, audio, video, both, or wildlife")
         if sort not in {"newest", "oldest", "confidence", "species"}:
             raise ValueError("Sort must be newest, oldest, confidence, or species")
         if not isinstance(limit, int) or not 1 <= limit <= 200 or not isinstance(offset, int) or offset < 0:
@@ -256,6 +264,10 @@ class Library:
         rows = []
         for row in self._index:
             names = [item["name"] for item in row["observations"]]
+            if row["wildlife"]:
+                names.append(row["display_species"])
+            elif modality == "wildlife":
+                continue
             if search and search not in row["search"]:
                 continue
             if species and not any(species == name.casefold() or species_key == _name_key(name) for name in names):
@@ -278,6 +290,8 @@ class Library:
             rows.sort(key=lambda row: ((row["score"] if sort == "confidence" else moment(row)), moment(row), row["id"]), reverse=sort != "oldest")
         facet_names = {}
         for row in self._index:
+            if row["wildlife"]:
+                facet_names[_name_key(row["display_species"])] = row["display_species"]
             for item in row["observations"]:
                 key = _name_key(item["name"])
                 if key not in facet_names or ("(" in item["name"] and "(" not in facet_names[key]):
@@ -287,10 +301,10 @@ class Library:
                 "has_more": offset + limit < len(rows), "facets": {"species": species_names, "cameras": sorted({row["camera"] for row in self._index}, key=str.casefold)},
                 "modality_help": "Video means camera/image clips; audio means a sound detection or reference recording. A clip may match both."}
 
-    def recap(self, day="", offset_minutes=0, camera=""):
-        _, _, zone = _bounds("", "", offset_minutes)
+    def recap(self, day="", offset_minutes=0, camera="", zone_name=""):
+        _, _, zone = _bounds("", "", offset_minutes, zone_name)
         selected_day = day or datetime.now(zone).date().isoformat()
-        start, end, _ = _bounds(selected_day, selected_day, offset_minutes)
+        start, end, _ = _bounds(selected_day, selected_day, offset_minutes, zone_name)
         self._refresh()
         rows = [row for row in self._camera_rows(camera) if row["timestamp"] and start <= row["timestamp"] < end]
         new = [item for item in self.discoveries(camera) if (stamp := _timestamp(item["first_seen"])) and start <= stamp < end]

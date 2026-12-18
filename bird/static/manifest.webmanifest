@@ -1,0 +1,15 @@
+{
+  "name": "Fieldnotes Backyard Journal",
+  "short_name": "Fieldnotes",
+  "description": "Watch the feeder and revisit your backyard sightings.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#264b32",
+  "background_color": "#f8f7f1",
+  "icons": [
+    {"src": "/static/icon-192.png", "type": "image/png", "sizes": "192x192"},
+    {"src": "/static/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable"}
+  ]
+}

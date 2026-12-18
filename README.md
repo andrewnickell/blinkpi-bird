@@ -24,6 +24,15 @@ First discoveries appear on visit cards and in **Daily recap**, with separate **
 
 Under Settings, **Journal backups** exports a ZIP containing the database, manual names, favorites, audio evidence, and optionally archived videos/previews. Download it to another device for protection against SD-card failure. Restoring validates the archive, shows a preview, and requires explicit confirmation. It merges missing records and media while preserving existing visits, names, favorites, files, and local settings. Demo archives restore only into demo journals; real archives restore only into real journals. Camera credentials, model files, USB images, and the camera buffer are excluded. Sanitized preferences are included for reference, not automatically applied. Backups are limited to 8 GB; use records-only export for larger archives. Keep storage space available for archive validation and restoration.
 
+## Your backyard through the seasons
+
+- **Species → Backyard life list** records first encounters, the tenth species, the hundredth identified sighting, the most frequent visitor this month and the first returning species in spring. Set latitude under Identification for Southern Hemisphere seasons.
+- **Daily recap → Browse sightings by date** marks recorded visits with dots. Choose a date to see the week ending that day, including new arrivals, regular visitors and favorite photos. The activity map covers the full history of identified birds. All three views follow the camera picker.
+- **Open a visit** to download its best still as a JPEG with the bird's name, local date and Fieldnotes signature. Swipe sideways, use arrow keys or tap Previous and Next within the current results. Full screen expands the viewer to the window when browser fullscreen is unavailable.
+- **Settings → System** includes a three-step setup guide and a Pi health panel. Sign in to Blink from the Pi terminal. Backlog estimates use recent processing times since startup and exclude pauses. The app follows the device's light or dark appearance.
+- **Install on your phone** by opening the private HTTPS journal in a browser, then choosing Install app or Add to Home Screen. On iPhone, use Safari's Share menu. The Pi must be reachable to view visits. The app does not cache recordings for offline use.
+- **Optional wildlife detection** uses a second local model only when the bird model has no accepted visual match. Run `python scripts/download_wildlife_model.py` in the project environment, then enable it under **Settings → Identification**. Choose **Other wildlife** in the evidence filter. See [model details and limitations](THIRD_PARTY.md).
+
 ## Explore without a camera
 
 Choose **Try demo mode** in the empty journal, or **Enter demo mode** under Settings. You can also start with `blinkpi-bird serve --demo`.

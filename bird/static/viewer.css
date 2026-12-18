@@ -1,0 +1,34 @@
+#calendar { max-width:440px; margin:0 0 18px auto; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
+#calendar summary { padding:12px 18px; font-size:14px; cursor:pointer; color:var(--pine); }
+.month-heading,.viewer-tools { display:flex; justify-content:space-between; align-items:center; padding:0 14px; }
+.month-heading strong { font:600 20px Georgia,serif; }
+#days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); text-align:center; padding:8px; }
+#days span { font-size:11px; color:var(--secondary); }
+#days button { position:relative; border:none; background:none; color:var(--ink); border-radius:9px; min-height:44px; font-variant-numeric:tabular-nums; }
+#days button:hover { background:var(--paper); }
+#days button[aria-pressed=true] { background:var(--pine); color:var(--raised); }
+#days .visited::after { content:""; position:absolute; bottom:4px; left:calc(50% - 2.5px); width:5px; height:5px; background:currentColor; border-radius:50%; }
+#calendar p { margin:0 16px 14px; }
+.viewer-tools { background:var(--surface); }
+.viewer-tools button:disabled { opacity:.46; }
+#visit-dialog.expanded { margin:0; width:100%; height:100%; max-width:none; max-height:none; border-radius:0; padding-top:env(safe-area-inset-top); }
+.expanded .viewer-tools { position:sticky; top:0; z-index:2; }
+.expanded .dialog-body { max-width:900px; margin:auto; }
+#visit-dialog.expanded video { max-height:none; height:calc(100dvh - 128px - env(safe-area-inset-top)); object-fit:contain; background:#09100c; }
+#visit-dialog.expanded #detail-still { max-height:75dvh; object-fit:contain; }
+#share-photo { margin-bottom:6px; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme:dark; }
+  body {
+    --paper:#121c17; --surface:#1f2d24; --raised:#102316; --ink:#f1f1df; --pine:#b6dbaf; --pine-dark:#93c09a;
+    --line:#384b3f; --control:#1c2a22; --secondary:#bdc9bc; --muted:#a7baab; --warning:#efcb8b; --danger:#ffafa2;
+    --confidence-high-ink:#bce5aa; --confidence-high-bg:#284433; --confidence-likely-ink:#ffe1a2; --confidence-likely-bg:#4c3c22;
+    --confidence-review-ink:#d1d6d1; --confidence-review-bg:#323c35; --confidence-manual-ink:#afdafa; --confidence-manual-bg:#233f50;
+  }
+  .rail,.latest-panel,.live-panel,.visit-card,#search,.mode-banner,.notice,.live-window { background:var(--surface); }
+  .nav.active,.camera-scope,.species-card:hover,.live-panel .pill { background:#304835; }
+  .live-panel .live-actions button,#settings-nav [aria-pressed=true] { color:var(--raised); }
+  .discovery-pill { background:#4c3c22; color:#ffe1a2; }
+  select option { background:var(--paper); color:var(--ink); }
+  dialog::backdrop { background:#040a07c9; }
+}

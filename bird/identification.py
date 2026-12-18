@@ -3,6 +3,15 @@ import json
 import re
 
 
+def is_wildlife(name):
+    """Keep the same category after a user confirms or corrects a mammal name."""
+    return (name or "").strip().casefold() in {
+        "squirrel", "fox squirrel", "gray squirrel", "grey squirrel", "red squirrel", "chipmunk",
+        "rabbit", "cottontail", "hare", "marmot", "skunk", "badger", "weasel", "fox", "bear",
+        "cat", "dog", "raccoon", "deer", "opossum", "possum", "mouse", "rat", "groundhog",
+    }
+
+
 def _object(value):
     if isinstance(value, dict):
         return value
@@ -89,7 +98,7 @@ def identify(visit, visual_threshold=.65, audio_threshold=.8):
     visual, visual_detail = _visual_candidate(visit, visual_threshold)
     audio, audio_detail = _audio_candidate(visit, audio_threshold)
     disagreement = None
-    if visual and audio:
+    if visual and audio and not is_wildlife(visual["name"]):
         audio_aliases = _aliases(audio['name']) | _aliases(audio.get('scientific_name'))
         if not _aliases(visual['name']) & audio_aliases:
             disagreement = {'visual_species': visual['name'], 'audio_species': audio['name'],

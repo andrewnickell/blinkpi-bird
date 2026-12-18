@@ -14,9 +14,11 @@ from pathlib import Path
 from PIL import Image
 
 from .classifier import Classifier
+from . import wildlife
 from .capture import Capture
 from .audio import AudioQueue
 from .storage import ClipStorage
+from .setup import WorkerTimings
 
 log = logging.getLogger(__name__)
 MAX_CLIP_BYTES = 200 * 1024 * 1024
@@ -54,6 +56,7 @@ class Pipeline:
         self.activity_lock = threading.RLock()
         self.maintenance = threading.Event()
         self.stable = {}
+        self.timings = WorkerTimings()
 
     def start(self):
         for target in (self.watch, self.work):
@@ -185,6 +188,7 @@ class Pipeline:
             crop = cfg.camera_profiles.get(camera, {}).get("crop") or cfg.crop
             predictions = self.classifier.predict(frames, crop)
             evidence = getattr(self.classifier, 'last_evidence', {}) or {}
+            predictions, evidence = wildlife.classify(self.settings, frames, crop, predictions, evidence)
             top = predictions[0]
             background = top["species"].lower() in {"background", "unknown", "__background__"}
             best = thumbnail_index(clarity, evidence, None if background else top["species"])
@@ -202,7 +206,10 @@ class Pipeline:
         with self.activity_lock:
             if self.maintenance.is_set():
                 return 'idle'
-            return self._work_once()
+            started = time.monotonic()
+            action = self._work_once()
+            self.timings.record(action, time.monotonic() - started)
+            return action
 
     def _work_once(self):
         if self.worker_demo_mode != self.settings.config.demo_mode:

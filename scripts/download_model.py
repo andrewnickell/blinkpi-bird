@@ -11,9 +11,9 @@ ASSETS = {
 }
 
 
-def download(root=Path("models")):
+def download(root=Path("models"), assets=ASSETS):
     root.mkdir(parents=True, exist_ok=True)
-    for source, (filename, expected) in ASSETS.items():
+    for source, (filename, expected) in assets.items():
         with urlopen(f"https://raw.githubusercontent.com/google-coral/test_data/{COMMIT}/{source}", timeout=60) as response:
             data = response.read()
         blob = b"blob " + str(len(data)).encode() + b"\0" + data

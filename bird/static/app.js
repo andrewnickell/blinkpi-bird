@@ -16,6 +16,7 @@ function confidenceBadge(visit) {
   return `<span class="confidence-badge confidence-${grade}" data-confidence-grade="${grade}" aria-label="${escape(label)}"><span class="confidence-dot" aria-hidden="true"></span>${escape(label)}</span>`;
 }
 function identificationNote(visit) {
+  if (visit.wildlife) return 'Other wildlife';
   if (visit.identification?.source === 'audio') return 'Named from bird sounds';
   if (visit.audio_reference) return 'Real recording · no camera footage';
   if (visit.identification?.source === 'manual') return 'Your identification is saved';
@@ -39,6 +40,7 @@ async function action(button, callback) {
 }
 function go(page) {
   state.page = page;
+  loadInsights();
   document.body.dataset.page = page;
   window.scrollTo(0, 0);
   for (const element of document.querySelectorAll('.page')) element.hidden = element.id !== page;
@@ -68,6 +70,7 @@ document.querySelectorAll('[data-filter]').forEach(button => button.addEventList
   document.querySelectorAll('[data-filter]').forEach(item => { item.classList.toggle('active', item === button); item.setAttribute('aria-pressed', String(item === button)); });
   state.offset = 0; loadLibrary().catch(error => toast(error.message));
 }));
+const journalZone = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || '');
 const localDay = (value = new Date()) => `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;
 $('#recap-date').value = localDay();
 let searchTimer, libraryRequest = 0;
@@ -174,6 +177,7 @@ function renderCollection() {
 }
 function renderStatus() {
   const s = state.status;
+  $('#wildlife-setup').textContent = s.wildlife_installed ? 'Local model ready. Checks up to three frames per video.' : 'Run python scripts/download_wildlife_model.py on the journal host.';
   $('#demo-banner').hidden = !s.demo_mode;
   $('#toggle-demo').textContent = s.demo_mode ? 'Exit demo mode' : 'Enter demo mode';
   $('#reset-demo').hidden = !s.demo_mode;
@@ -192,6 +196,7 @@ function renderStatus() {
   if (!s.capture.enabled && !state.visits.length) messages.push('Set up built-in capture or import your first feeder clip.');
   $('#setup-banner').hidden = s.demo_mode || !messages.length;
   $('#setup-message').textContent = messages.join(' ');
+  window.offerSetup?.(s);
   const captureLabels = { unsupported: 'Capture runs on your Pi', not_installed: 'Set up USB capture', paused: 'Collection paused', syncing: 'Looking for new visits…', ready: 'Automatic collection active', error: 'Capture needs attention', waiting: 'Waiting for first capture' };
   const capture = s.capture;
   $('#capture-header').textContent = captureLabels[capture.state];
@@ -345,7 +350,11 @@ async function openVisit(id) {
   try { if(!visit) visit=await api(`/api/visits/${id}`); } catch(error) { toast(error.message); return; }
   state.selectedVisit=visit;
   state.selected = id;
-  if (visit.clip_url) $('#detail-video').src = visit.clip_url;
+  const player = $('#detail-video');
+  player.pause();
+  if (visit.clip_url) player.src = visit.clip_url;
+  else { player.removeAttribute('src'); player.load(); }
+  prepareViewer(visit);
   $('#detail-time').textContent = `${date(visit.seen_at, { dateStyle: 'full', timeStyle: 'short' })} · ${visit.camera}`;
   renderDetailIdentification(visit);
   $('#detail-error').textContent = visit.error || '';
@@ -574,7 +583,7 @@ async function loadSettings() {
     ? 'BirdNET range model installed. Checks run locally when you open clips.'
     : 'Install the range model on the Pi with python scripts/download_audio_model.py.';
   const form = $('#settings-form');
-  for (const [key, value] of Object.entries(settings)) { if (key === 'crop') value.forEach((n, i) => form.elements[`crop${i}`].value = n); else if (['capture_enabled', 'auto_update_check', 'audio_enabled', 'auto_cleanup'].includes(key)) form.elements[key].checked = value; else if (form.elements[key]) form.elements[key].value = value; }
+  for (const [key, value] of Object.entries(settings)) { if (key === 'crop') value.forEach((n, i) => form.elements[`crop${i}`].value = n); else if (['capture_enabled', 'auto_update_check', 'audio_enabled', 'wildlife_enabled', 'auto_cleanup'].includes(key)) form.elements[key].checked = value; else if (form.elements[key]) form.elements[key].value = value; }
   cameraProfiles = new Map(Object.entries(settings.camera_profiles));
   showCameraProfile();
   renderProfileList();
@@ -589,6 +598,7 @@ $('#settings-form').addEventListener('submit', event => {
     values.crop = crop; values.poll_seconds = Number(values.poll_seconds); values.confidence_threshold = Number(values.confidence_threshold);
     values.capture_enabled = event.target.elements.capture_enabled.checked;
     values.auto_update_check = event.target.elements.auto_update_check.checked;
+    values.wildlife_enabled = event.target.elements.wildlife_enabled.checked;
     values.audio_enabled = event.target.elements.audio_enabled.checked;
     values.auto_cleanup = event.target.elements.auto_cleanup.checked;
     values.storage_budget_gb = Number(values.storage_budget_gb);
@@ -668,10 +678,11 @@ $('#toggle-favorite').addEventListener('click',()=>action($('#toggle-favorite'),
 async function loadRecap() {
   const day=$('#recap-date').value || localDay();
   const revision = scopeRevision;
-  const recap=await api(scoped(`/api/recap?day=${day}&offset_minutes=${new Date().getTimezoneOffset()}`));
+  const recap=await api(scoped(`/api/recap?zone_name=${journalZone}&day=${day}&offset_minutes=${new Date(day + "T12:00").getTimezoneOffset()}`));
   if (revision !== scopeRevision) return;
   if(day!==($('#recap-date').value||localDay())) return;
   state.recap=recap;
+  loadInsights();
   $('#recap-overview').innerHTML=[[recap.visits,'visits'],[recap.seen_species_count,'species seen'],[recap.heard_species_count,'species heard'],[recap.new_species.length,'first discoveries']].map(([n,label])=>`<div><strong>${n}</strong><span>${label}</span></div>`).join('');
   $('#recap-discoveries').innerHTML=recap.new_species.length?recap.new_species.map(d=>`<button class="discovery-entry" data-visit="${escape(d.visit_id)}"><span class="discovery-pill">First ${escape(d.label.toLowerCase())}</span><strong>${escape(common(d.name))}</strong><span>${escape(time(d.first_seen))}</span></button>`).join(''):'<p class="muted small">No first discoveries this day. Familiar visitors count, too.</p>';
   wireVisits($('#recap-discoveries'));
@@ -1033,5 +1044,7 @@ $('#reset-crop').onclick = () => {
   drawCrop();
 };
 
-refresh();
-setInterval(refresh, 2500);
+document.addEventListener('DOMContentLoaded', () => {
+  refresh();
+  setInterval(refresh, 2500);
+});

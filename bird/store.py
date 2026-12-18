@@ -2,7 +2,7 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from .identification import identify
+from .identification import identify, is_wildlife
 
 
 class Store:
@@ -115,6 +115,7 @@ class Store:
             row['name_override'] = overrides.get(row['id'])
             row['identification'] = identify(row, visual_threshold, audio_threshold)
             row['display_species'] = row['identification']['name']
+            row['wildlife'] = is_wildlife(row['display_species'])
         return rows
 
     def summary(self, start, visual_threshold, audio_threshold):

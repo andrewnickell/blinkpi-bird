@@ -34,6 +34,7 @@ class Config:
     blink_auth_path: str = "data/blink-auth.json"
     live_camera: str = ""
     audio_enabled: bool = False
+    wildlife_enabled: bool = False
     audio_confidence_threshold: float = 0.8
     audio_max_seconds: int = 30
     audio_queue_limit: int = 100
@@ -75,6 +76,8 @@ class Config:
             raise ValueError("USB retention must be between 1 and 90 days")
         if not 1 <= len(self.name) <= 80:
             raise ValueError("Garden name must be 1–80 characters")
+        if not isinstance(self.wildlife_enabled, bool):
+            raise ValueError("Wildlife detection must be enabled or disabled")
         if not isinstance(self.audio_enabled, bool):
             raise ValueError("Audio enabled must be true or false")
         for value, low, high, label in (
