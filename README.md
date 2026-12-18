@@ -4,6 +4,16 @@ A standalone extension of BlinkPi for Raspberry Pi 4: built-in USB capture, a fe
 
 Source: [andrewnickell/blinkpi-bird](https://github.com/andrewnickell/blinkpi-bird).
 
+## Find visits and remember discoveries
+
+The visitor book searches the entire archive, with filters for video, audio, both, bird species, camera, inclusive dates in your browser's local time, favorites, and visits needing review. Sort by newest, oldest, or confidence; results use pages of 60. Video includes camera clips even before identification; audio includes recordings with sound detections and the reference birdsong clip. One visit can match both.
+
+Open a clip to save it as a favorite, correct its name, or see the evidence supporting its title. New visual results need at least two agreeing frames above your threshold. New audio results need two agreeing three-second windows, or one window scoring at least 95%. Older results keep their names until you analyze them again to collect agreement evidence. When accepted image and sound results differ, the clip explains both: the calling bird may be outside the frame. Confidence scores are model scores, not calibrated probabilities.
+
+First discoveries appear on visit cards and in **Daily recap**, with separate **Seen** and **Heard** labels. Choose a day for visit counts, its bird list, new discoveries, and up to five highlights. These features reuse saved results without running another model. Optional browser notifications announce newly discovered species while the page is open, after you grant permission; HTTPS or localhost is required. Opening an existing journal establishes a baseline instead of notifying about its whole history.
+
+Under Settings, **Journal backups** exports a ZIP containing the database, manual names, favorites, audio evidence, and optionally archived videos/previews. Download it to another device for protection against SD-card failure. Restoring validates the archive, shows a preview, and requires explicit confirmation. It merges missing records and media while preserving existing visits, names, favorites, files, and local settings. Demo archives restore only into demo journals; real archives restore only into real journals. Camera credentials, model files, USB images, and the camera buffer are excluded. Sanitized preferences are included for reference, not automatically applied. Backups are limited to 8 GB; use records-only export for larger archives. Keep storage space available for archive validation and restoration.
+
 ## Explore without a camera
 
 Choose **Try demo mode** in the empty journal, or **Enter demo mode** under Settings. You can also start with `blinkpi-bird serve --demo`.

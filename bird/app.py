@@ -3,6 +3,8 @@ import asyncio
 import re
 import shutil
 import tempfile
+import threading
+import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
@@ -22,6 +24,8 @@ from .demo import Demo, REFERENCE_SOURCE
 from .audio import AudioQueue
 from .reference import SOURCE_URL, LICENSE_URL
 from .updates import UpdateManager
+from .library import Library
+from .backups import BackupManager
 
 
 class SettingsUpdate(BaseModel):
@@ -58,6 +62,16 @@ class UpdateApproval(BaseModel):
     confirmed: bool = False
 
 
+class FavoriteUpdate(BaseModel):
+    favorite: bool
+
+
+class RestoreApproval(BaseModel):
+    upload_id: str
+    fingerprint: str
+    confirmed: bool = False
+
+
 def create_app(root=None, start_worker=True):
     settings = Settings(Path(root or os.environ.get("BIRD_HOME", ".")))
     store = Store(settings.data / "birds.sqlite3")
@@ -69,6 +83,26 @@ def create_app(root=None, start_worker=True):
     pipeline.demo_audio.model = pipeline.audio.model  # One model instance, one processing worker.
     pipeline.demo_audio.live_busy = lambda: demo.live
     updates = UpdateManager(settings)
+    libraries = {}
+    library_lock = threading.RLock()
+    restore_lock = threading.Lock()
+
+    def library():
+        scope = 'demo' if settings.config.demo_mode else 'real'
+        thresholds = (settings.config.confidence_threshold, settings.config.audio_confidence_threshold)
+        with library_lock:
+            if scope not in libraries or libraries[scope][0] != thresholds:
+                libraries[scope] = (thresholds, Library(demo.store if scope == 'demo' else store, *thresholds))
+            return libraries[scope][1]
+
+    def backups():
+        return BackupManager(settings, active_store(), media_root=demo.directory if settings.config.demo_mode else settings.data)
+
+    def decorate(rows):
+        for row in rows:
+            if row['audio_reference']:
+                row['reference'] = {'source_url': SOURCE_URL, 'license_url': LICENSE_URL}
+        return rows
 
     def active_store():
         return demo.store if settings.config.demo_mode else store
@@ -95,6 +129,8 @@ def create_app(root=None, start_worker=True):
             origin = request.headers.get("origin")
             if request.headers.get("x-bird-client") != "journal" or (origin and origin != str(request.base_url).rstrip("/")):
                 return Response("Same-origin app requests required", status_code=403)
+            if pipeline.maintenance.is_set() and request.url.path != '/api/backups/restore':
+                return Response('Journal maintenance is in progress. Please retry shortly.', status_code=409)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
@@ -204,27 +240,51 @@ def create_app(root=None, start_worker=True):
 
     @app.get("/api/visits")
     def visits():
-        rows = active_store().visits(visual_threshold=settings.config.confidence_threshold,
-                                     audio_threshold=settings.config.audio_confidence_threshold)
-        for row in rows:
-            if row["audio_reference"]:
-                row["reference"] = {"source_url": SOURCE_URL, "license_url": LICENSE_URL}
-        return {"visits": rows}
+        return {'visits': decorate(library().query(limit=200)['visits'])}
+
+    @app.get('/api/library')
+    def search_library(search: str = Query(default='', max_length=160), modality: str = Query(default='all', pattern='^(all|video|audio|both)$'),
+                       species: str = Query(default='', max_length=160), camera: str = Query(default='', max_length=100),
+                       date_from: str = '', date_to: str = '', offset_minutes: int = Query(default=0, ge=-840, le=840),
+                       review: bool = False, favorite: bool = False, sort: str = Query(default='newest', pattern='^(newest|oldest|confidence)$'),
+                       limit: int = Query(default=60, ge=1, le=200), offset: int = Query(default=0, ge=0, le=10_000_000)):
+        try:
+            result = library().query(search=search, modality=modality, species=species, camera=camera,
+                date_from=date_from, date_to=date_to, offset_minutes=offset_minutes, review=review, favorite=favorite,
+                sort=sort, limit=limit, offset=offset)
+            decorate(result['visits'])
+            return result
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get('/api/discoveries')
+    def discoveries():
+        return {'discoveries': library().discoveries()}
+
+    @app.get('/api/recap')
+    def daily_recap(day: str = '', offset_minutes: int = Query(default=0, ge=-840, le=840)):
+        try:
+            result = library().recap(day, offset_minutes)
+            decorate(result['highlights'])
+            return result
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/species")
     def species():
-        return {"species": active_store().rows("""SELECT COALESCE(correction,species,json_extract(predictions,'$[0].species')) AS name,
-            COUNT(*) AS visits,MIN(seen_at) AS first_seen,MAX(seen_at) AS last_seen
-            FROM visits WHERE correction IS NOT NULL OR (confidence>=?
-                AND COALESCE(species,json_extract(predictions,'$[0].species')) IS NOT NULL
-                AND lower(COALESCE(species,json_extract(predictions,'$[0].species'))) NOT IN ('background','unknown','__background__'))
-            GROUP BY COALESCE(correction,species,json_extract(predictions,'$[0].species')) ORDER BY visits DESC""", (settings.config.confidence_threshold,))}
+        return {'species': library().species('visual')}
 
     @app.get("/api/summary")
     def summary(offset_minutes: int = Query(default=0, ge=-840, le=840)):
-        local_zone = timezone(timedelta(minutes=-offset_minutes))
-        start = datetime.now(local_zone).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
-        return active_store().summary(start, settings.config.confidence_threshold, settings.config.audio_confidence_threshold)
+        result = library().summary(offset_minutes=offset_minutes)
+        return {key: result[key] for key in ('total', 'today', 'review')}
+
+    @app.get('/api/visits/{identity}')
+    def visit_detail(identity: str):
+        require_visit(identity)
+        rows = active_store().serialize(active_store().rows('SELECT * FROM visits WHERE id=?', (identity,)),
+            settings.config.confidence_threshold, settings.config.audio_confidence_threshold)
+        return decorate(rows)[0]
 
     @app.post("/api/import")
     def import_clip(file: UploadFile):
@@ -266,6 +326,86 @@ def create_app(root=None, start_worker=True):
             return {'saved': True}
         active_store().execute("UPDATE visits SET correction=?,reviewed=? WHERE id=?", (species_name or None, int(bool(species_name)), identity))
         return {"saved": True}
+
+    @app.patch('/api/visits/{identity}/favorite')
+    def save_favorite(identity: str, body: FavoriteUpdate):
+        require_visit(identity)
+        active_store().execute('UPDATE visits SET favorite=? WHERE id=?', (int(body.favorite), identity))
+        return {'favorite': body.favorite}
+
+    @app.get('/api/backups')
+    def list_backups():
+        return {'backups': backups().list()}
+
+    @app.post('/api/backups')
+    def create_backup(include_media: bool = True):
+        try:
+            result = backups().create(include_media=include_media)
+            result.pop('path', None)
+            return result
+        except (ValueError, OSError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get('/api/backups/{identity}/download')
+    def download_backup(identity: str):
+        try:
+            path = backups().resolve(identity)
+            return FileResponse(path, media_type='application/zip', filename=path.name)
+        except (ValueError, FileNotFoundError) as exc:
+            raise HTTPException(404, 'Backup not found') from exc
+
+    @app.post('/api/backups/preview')
+    def preview_restore(file: UploadFile):
+        folder = settings.data / 'backups' / 'uploads'
+        folder.mkdir(parents=True, exist_ok=True)
+        identity = uuid.uuid4().hex
+        path = folder / f'{identity}.zip'
+        try:
+            if not file.filename or not file.filename.lower().endswith('.zip'):
+                raise ValueError('Choose a journal ZIP backup')
+            maximum = 8 * 1024 ** 3
+            if file.size and (file.size > maximum or file.size > shutil.disk_usage(folder).free):
+                raise ValueError('The archive exceeds the upload limit or available disk space')
+            total = 0
+            with path.open('wb') as output:
+                while chunk := file.file.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > maximum:
+                        raise ValueError('The backup exceeds the 8 GB upload limit')
+                    output.write(chunk)
+            result = backups().inspect(path)
+            return {'upload_id': identity, 'preview': result, 'fingerprint': result['fingerprint']}
+        except (ValueError, OSError) as exc:
+            path.unlink(missing_ok=True)
+            raise HTTPException(422, str(exc)) from exc
+        finally:
+            file.file.close()
+
+    @app.post('/api/backups/restore')
+    def restore_backup(body: RestoreApproval):
+        if not body.confirmed or not re.fullmatch('[0-9a-f]{32}', body.upload_id):
+            raise HTTPException(422, 'Preview and explicitly approve a valid backup first')
+        path = settings.data / 'backups' / 'uploads' / f'{body.upload_id}.zip'
+        if not restore_lock.acquire(blocking=False):
+            raise HTTPException(409, 'Journal maintenance is already in progress')
+        pipeline.maintenance.set()
+        try:
+            with pipeline.activity_lock:
+                result = backups().restore(path, confirmed=True, expected_fingerprint=body.fingerprint)
+                path.unlink(missing_ok=True)
+                return result
+        except (ValueError, OSError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        finally:
+            pipeline.maintenance.clear()
+            restore_lock.release()
+
+    @app.delete('/api/backups/uploads/{identity}')
+    def discard_backup_upload(identity: str):
+        if not re.fullmatch('[0-9a-f]{32}', identity):
+            raise HTTPException(404, 'Upload not found')
+        (settings.data / 'backups' / 'uploads' / f'{identity}.zip').unlink(missing_ok=True)
+        return {'discarded': True}
 
     @app.post("/api/visits/{identity}/retry")
     def retry(identity: str):

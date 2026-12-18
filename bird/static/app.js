@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { visits: [], species: [], summary: {}, status: null, updates: {}, filter: 'all', page: 'journal', selected: null, signature: '' };
+const state = { visits: [], species: [], summary: {}, status: null, updates: {}, filter: 'all', page: 'journal', selected: null, signature: '', library: {visits: [], total: 0, facets: {}}, offset: 0, recap: {}, discoveries: [] };
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const common = (name) => name?.match(/\(([^)]+)\)$/)?.[1] || name || 'Unidentified visitor';
 const date = (value, opts = {}) => new Date(value).toLocaleString(undefined, opts);
@@ -47,6 +47,8 @@ function go(page) {
   if (page === 'settings') {
     $('#settings-form').inert = true;
     $('#settings-form').setAttribute('aria-busy', 'true');
+    loadBackups().catch(error => toast(error.message));
+    renderNotifications();
     loadSettings().catch(error => toast(error.message)).finally(() => {
       $('#settings-form').inert = false;
       $('#settings-form').removeAttribute('aria-busy');
@@ -58,17 +60,58 @@ document.querySelectorAll('[data-goto]').forEach(button => button.addEventListen
 document.querySelectorAll('[data-filter]').forEach(button => button.addEventListener('click', () => {
   state.filter = button.dataset.filter;
   document.querySelectorAll('[data-filter]').forEach(item => { item.classList.toggle('active', item === button); item.setAttribute('aria-pressed', String(item === button)); });
-  renderVisits();
+  state.offset = 0; loadLibrary().catch(error => toast(error.message));
 }));
-$('#search').addEventListener('input', renderVisits);
+const localDay = (value = new Date()) => `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;
+$('#recap-date').value = localDay();
+let searchTimer, libraryRequest = 0;
+function libraryPath() {
+  const params = new URLSearchParams({search: $('#search').value, modality: $('#filter-modality').value,
+    species: $('#filter-species').value, camera: $('#filter-camera').value,
+    date_from: state.filter === 'today' ? localDay() : $('#filter-from').value,
+    date_to: state.filter === 'today' ? localDay() : $('#filter-to').value,
+    offset_minutes: new Date().getTimezoneOffset(), review: state.filter === 'review',
+    favorite: $('#filter-favorites').checked, sort: $('#filter-sort').value, limit: 60, offset: state.offset});
+  return `/api/library?${params}`;
+}
+async function loadLibrary() {
+  const request = ++libraryRequest;
+  const result = await api(libraryPath());
+  if (request !== libraryRequest) return;
+  if (state.offset && !result.visits.length) { state.offset = 0; return loadLibrary(); }
+  state.library = result; renderVisits();
+}
+for (const id of ['search','filter-species']) $('#'+id).addEventListener('input', () => {
+  clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.offset=0; loadLibrary().catch(error=>toast(error.message)); },250);
+});
+for (const id of ['filter-modality','filter-camera','filter-from','filter-to','filter-sort','filter-favorites']) $('#'+id).addEventListener('change', () => {
+  state.offset=0; loadLibrary().catch(error=>toast(error.message));
+});
+function resetFilters() {
+  for (const id of ['search','filter-species','filter-camera','filter-from','filter-to']) $('#'+id).value='';
+  $('#filter-modality').value='all'; $('#filter-sort').value='newest'; $('#filter-favorites').checked=false; state.offset=0;
+  document.querySelector('[data-filter="all"]').click();
+}
+$('#reset-filters').addEventListener('click', resetFilters);
+$('#previous-page').addEventListener('click',()=>{state.offset=Math.max(0,state.offset-60);loadLibrary().catch(error=>toast(error.message));});
+$('#next-page').addEventListener('click',()=>{state.offset+=60;loadLibrary().catch(error=>toast(error.message));});
+function visitCard(v) {
+  const first = (v.discoveries || []).map(d=>`<span class="discovery-pill">First ${escape(d.label.toLowerCase())}: ${escape(common(d.name))}</span>`).join('');
+  return `<button class="visit-card" data-visit="${escape(v.id)}" aria-label="View ${escape(common(v.display_species))} at ${escape(time(v.seen_at))}"><img class="card-image" src="${escape(v.thumb_url || '/static/branch.svg')}" alt="${escape(common(v.display_species))}" loading="lazy"><div class="card-body"><div class="card-meta"><span>${escape(date(v.seen_at, {month:'short',day:'numeric'}))} ? ${escape(time(v.seen_at))}</span><span>${escape(v.camera)}${v.favorite?' ?':''}</span></div><h3>${escape(common(v.display_species))}</h3>${confidenceBadge(v)}${first}<span class="identification-note">${escape(identificationNote(v))}</span></div></button>`;
+}
+function wireVisits(container) { container.querySelectorAll('[data-visit]').forEach(button=>button.addEventListener('click',()=>openVisit(button.dataset.visit))); }
 function renderVisits() {
-  const search = $('#search').value.toLowerCase();
-  const visits = state.visits.filter(v => (state.filter !== 'today' || isToday(v.seen_at)) && (state.filter !== 'review' || needsReview(v)) && `${v.display_species} ${v.camera}`.toLowerCase().includes(search));
-  $('#visit-count').textContent = state.visits.length;
-  $('#visits').innerHTML = visits.length ? visits.map(v => `<button class="visit-card" data-visit="${v.id}" aria-label="View ${escape(common(v.display_species))} at ${escape(time(v.seen_at))}"><img class="card-image" src="${v.thumb_url || '/static/branch.svg'}" alt="${v.thumb_url ? escape(common(v.display_species)) + ' at the feeder' : 'Thumbnail not available yet'}" loading="lazy"><div class="card-body"><div class="card-meta"><span>${escape(date(v.seen_at, { month: 'short', day: 'numeric' }))} · ${escape(time(v.seen_at))}</span><span>${escape(v.camera)}</span></div><h3>${escape(common(v.display_species))}</h3>${confidenceBadge(v)}<span class="identification-note">${escape(identificationNote(v))}</span></div></button>`).join('') : `<div class="empty-state"><h3>${state.visits.length ? 'A quiet corner of the visitor book.' : 'The visitor book starts here.'}</h3><p>${state.visits.length ? 'Try another filter or search.' : 'Set up built-in capture or import a feeder clip. We’ll save each visit, ready for a closer look.'}</p>${state.visits.length ? '' : '<button class="text-button" data-open-setup>Connect your feeder ↗</button>'}</div>`;
-  $('#visits').querySelectorAll('[data-visit]').forEach(button => button.addEventListener('click', () => openVisit(button.dataset.visit)));
-  $('#visits').querySelector('[data-open-setup]')?.addEventListener('click', () => go('settings'));
-  $('#library-note').textContent = state.visits.length >= 200 ? 'Showing the 200 most recent visits. The species collection includes the whole journal.' : 'One clip is counted as one visit. Open any clip to change its bird identification.';
+  const result=state.library, visits=result.visits;
+  $('#visit-count').textContent=result.total;
+  const markup=visits.length?visits.map(visitCard).join(''):'<div class="empty-state"><h3>No visits found here yet.</h3><p>Try another species, date, or evidence filter.</p></div>';
+  if ($('#visits').innerHTML!==markup) { $('#visits').innerHTML=markup; wireVisits($('#visits')); }
+  $('#page-info').textContent=result.total?`${state.offset+1}?${state.offset+visits.length} of ${result.total} visits`:'0 visits';
+  $('#previous-page').disabled=!state.offset; $('#next-page').disabled=!result.has_more;
+  $('#library-note').textContent=result.modality_help || 'Search every visit in your journal.';
+  $('#filter-bird-options').innerHTML=(result.facets.species||[]).map(name=>`<option value="${escape(name)}"></option>`).join('');
+  const camera=$('#filter-camera'), selected=camera.value;
+  const options='<option value="">All cameras</option>'+[...new Set([...(result.facets.cameras||[]),...(selected?[selected]:[])])].map(name=>`<option value="${escape(name)}">${escape(name)}</option>`).join('');
+  if(camera.innerHTML!==options) {camera.innerHTML=options;camera.value=selected;}
 }
 function renderLatest() {
   const visit = state.visits[0];
@@ -83,7 +126,7 @@ function renderCollection() {
     return `<button class="species-card" data-species="${escape(s.name)}"><img src="${visit?.thumb_url || '/static/branch.svg'}" alt="${escape(common(s.name))}"><h3>${escape(common(s.name))}</h3><p>${escape(s.name)}</p><span class="species-number">${s.visits}</span> <span class="small muted">${s.visits === 1 ? 'visit' : 'visits'}</span><p>First seen ${escape(date(s.first_seen, { month: 'long', day: 'numeric', year: 'numeric' }))}</p></button>`;
   }).join('') : '<div class="empty-state"><h3>A collection waiting to take flight.</h3><p>Identified birds appear here as clips are classified. You can name a visitor yourself, too.</p></div>';
   document.querySelectorAll('[data-species]').forEach(button => button.addEventListener('click', () => {
-    $('#search').value = button.dataset.species;
+    $('#filter-species').value = button.dataset.species;
     document.querySelector('[data-filter="all"]').click();
     go('journal');
     $('.visits-section').scrollIntoView({ behavior: 'instant' });
@@ -167,9 +210,10 @@ function renderLive(live) {
 }
 $('#start-live').addEventListener('click', () => action($('#start-live'), async () => { const live = await api('/api/live/start', { method: 'POST' }); renderLive(live); }));
 $('#stop-live').addEventListener('click', () => action($('#stop-live'), async () => renderLive(await api('/api/live/stop', { method: 'POST' }))));
-function openVisit(id) {
-  const visit = state.visits.find(v => v.id === id);
-  if (!visit) return;
+async function openVisit(id) {
+  let visit = [...state.visits,...state.library.visits,...(state.recap.highlights||[])].find(v=>v.id===id);
+  try { if(!visit) visit=await api(`/api/visits/${id}`); } catch(error) { toast(error.message); return; }
+  state.selectedVisit=visit;
   state.selected = id;
   $('#detail-video').src = visit.clip_url;
   $('#detail-time').textContent = `${date(visit.seen_at, { dateStyle: 'full', timeStyle: 'short' })} · ${visit.camera}`;
@@ -181,9 +225,17 @@ function openVisit(id) {
   $('#correction').value = visit.name_override || visit.correction || (visit.identification?.source !== 'unidentified' ? visit.display_species : '');
   $('#species-options').innerHTML = [...new Set([...visit.predictions.map(p => p.species), ...state.species.map(s => s.name)])].map(name => `<option value="${escape(name)}"></option>`).join('');
   renderAudioEvidence(visit);
-  $('#visit-dialog').showModal();
+  if (!$('#visit-dialog').open) $('#visit-dialog').showModal();
 }
 function renderDetailIdentification(visit) {
+  state.selectedVisit=visit;
+  const evidence=visit.identification?.evidence;
+  $('#evidence-detail').textContent=!evidence?'Your identification takes priority.':evidence.legacy?'This result predates agreement tracking. Analyze again to collect supporting evidence.':evidence.reason || (evidence.single_window?'One very strong audio window (at least 95%).':`${evidence.support} agreeing ${evidence.source==='audio'?'audio windows':'frames'} out of ${evidence.total} analyzed.`);
+  const disagreement=visit.identification?.disagreement;
+  $('#model-disagreement').hidden=!disagreement;
+  $('#model-disagreement').textContent=disagreement?`Seen: ${common(disagreement.visual_species)}. Heard: ${common(disagreement.audio_species)}. ${disagreement.message}`:'';
+  $('#toggle-favorite').textContent=visit.favorite?'? Saved to favorites':'? Save to favorites';
+  $('#toggle-favorite').setAttribute('aria-pressed',String(visit.favorite));
   $('#detail-title').textContent = common(visit.display_species);
   $('#detail-confidence').innerHTML = `${confidenceBadge(visit)}<span class="identification-note">${escape(identificationNote(visit))}${visit.duration ? ` · ${visit.duration.toFixed(1)} seconds` : ''}</span>`;
 }
@@ -242,7 +294,7 @@ $('#capture-sync').addEventListener('click', () => action($('#capture-sync'), as
 async function setDemo(enabled, reset = false) {
   await api('/api/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled, reset }) });
   if ($('#visit-dialog').open) $('#visit-dialog').close();
-  state.signature = ''; $('#search').value = ''; document.querySelector('[data-filter="all"]').click();
+  state.signature = ''; resetFilters();
   toast(enabled ? 'Welcome to your practice backyard. All sightings are demo examples.' : 'Back to your real bird journal.');
   await refresh();
 }
@@ -289,6 +341,87 @@ $('#confirm-update').addEventListener('click', () => action($('#confirm-update')
 }));
 let refreshing = false;
 let connectionFailed = false;
+$('#toggle-favorite').addEventListener('click',()=>action($('#toggle-favorite'),async()=>{
+  const visit=state.selectedVisit;
+  await api(`/api/visits/${visit.id}/favorite`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({favorite:!visit.favorite})});
+  visit.favorite=!visit.favorite; renderDetailIdentification(visit); await refresh();
+}));
+async function loadRecap() {
+  const day=$('#recap-date').value || localDay();
+  const recap=await api(`/api/recap?day=${day}&offset_minutes=${new Date().getTimezoneOffset()}`);
+  if(day!==($('#recap-date').value||localDay())) return;
+  state.recap=recap;
+  $('#recap-overview').innerHTML=[[recap.visits,'visits'],[recap.seen_species_count,'species seen'],[recap.heard_species_count,'species heard'],[recap.new_species.length,'first discoveries']].map(([n,label])=>`<div><strong>${n}</strong><span>${label}</span></div>`).join('');
+  $('#recap-discoveries').innerHTML=recap.new_species.length?recap.new_species.map(d=>`<button class="discovery-entry" data-visit="${escape(d.visit_id)}"><span class="discovery-pill">First ${escape(d.label.toLowerCase())}</span><strong>${escape(common(d.name))}</strong><span>${escape(time(d.first_seen))}</span></button>`).join(''):'<p class="muted small">No first discoveries this day. Familiar visitors count, too.</p>';
+  wireVisits($('#recap-discoveries'));
+  const cards=recap.highlights.map(visitCard).join('')||'<p class="muted small">The journal was quiet this day.</p>';
+  if($('#recap-highlights').innerHTML!==cards){$('#recap-highlights').innerHTML=cards;wireVisits($('#recap-highlights'));}
+  $('#recap-species').innerHTML=recap.species.map(s=>`<div class="recap-species-row"><span>${escape(common(s.name))} <small>${escape(s.label)}</small></span><span>${s.count} ${s.count===1?'visit':'visits'}</span></div>`).join('')||'<p class="muted small">No identified birds recorded.</p>';
+}
+$('#recap-date').addEventListener('change',()=>loadRecap().catch(error=>toast(error.message)));
+$('#view-discoveries').addEventListener('click',()=>{ $('#recap-date').value=localDay();loadRecap().catch(error=>toast(error.message));go('recap'); });
+function renderNotifications(){
+  const available='Notification' in window && window.isSecureContext;
+  const enabled=localStorage.getItem('bird-notifications')==='true';
+  $('#notification-toggle').disabled=!available;
+  $('#notification-toggle').textContent=enabled?'Turn off notifications':'Enable notifications';
+  $('#notification-status').textContent=!available?'Notifications require a supported browser on HTTPS or localhost.':enabled?'New species notifications are enabled while this page is open.':'Optional browser notifications for new species, while this page is open.';
+}
+$('#notification-toggle').addEventListener('click',()=>action($('#notification-toggle'),async()=>{
+  const enabled=localStorage.getItem('bird-notifications')==='true';
+  const permission=enabled?Notification.permission:await Notification.requestPermission();
+  localStorage.setItem('bird-notifications',String(!enabled&&permission==='granted'));
+  renderNotifications();
+  if(!enabled&&permission!=='granted') toast('Notifications are blocked. You can change this in your browser site settings.');
+}));
+async function loadDiscoveries(){
+  const result=await api('/api/discoveries'); state.discoveries=result.discoveries;
+  const todays=result.discoveries.filter(d=>isToday(d.first_seen));
+  $('#discovery-banner').hidden=!todays.length;
+  $('#discovery-message').textContent=todays.map(d=>`${common(d.name)} (${d.label.toLowerCase()})`).join(' · ');
+  const key=`bird-discoveries-${state.status.demo_mode?'demo':'real'}`;
+  let previous;try{previous=JSON.parse(localStorage.getItem(key)||'null');}catch{previous=null;}
+  const added=Array.isArray(previous)?result.discoveries.filter(d=>!previous.includes(d.id)):[];
+  if(added.length){
+    const text=added.map(d=>`${common(d.name)} (${d.label.toLowerCase()})`).join(', ');
+    toast(`New to your backyard: ${text}`);
+    if('Notification' in window && Notification.permission==='granted' && localStorage.getItem('bird-notifications')==='true') {
+      try {new Notification(state.status.demo_mode?'Demo discovery':'New to your backyard',{body:text,tag:'bird-discoveries'});}catch{/* In-app discovery remains visible. */}
+    }
+  }
+  localStorage.setItem(key,JSON.stringify(result.discoveries.map(d=>d.id)));
+}
+async function loadBackups(){
+  const result=await api('/api/backups');
+  $('#backup-scope').textContent=`Back up your ${state.status.demo_mode?'demo':'real'} journal. Demo and real backups stay separate.`;
+  $('#backup-list').innerHTML=result.backups.filter(b=>b.scope===(state.status.demo_mode?'demo':'real')).map(b=>`<div class="backup-row"><div><strong>${escape(date(b.created_at))}</strong><span>${b.counts.visits} visits · ${(b.bytes/1024/1024).toFixed(1)} MB · ${b.include_media?'with media':'records only'}</span></div><a class="button secondary" href="/api/backups/${escape(b.id)}/download" download>Download ZIP</a></div>`).join('')||'<p class="small muted">No backups yet. Download a copy to another device for safekeeping.</p>';
+}
+$('#create-backup').addEventListener('click',()=>action($('#create-backup'),async()=>{
+  $('#backup-status').textContent='Preparing your backup…';
+  try{await api(`/api/backups?include_media=${$('#backup-media').checked}`,{method:'POST'});await loadBackups();$('#backup-status').textContent='Backup ready. Download it below to keep a copy elsewhere.';}catch(error){$('#backup-status').textContent=error.message;throw error;}
+}));
+let restoreApproval;
+$('#restore-file').addEventListener('change',async event=>{
+  const file=event.target.files[0];if(!file)return;
+  const form=new FormData();form.append('file',file);
+  $('#backup-status').textContent='Checking your backup before making changes…';
+  try{
+    restoreApproval=await api('/api/backups/preview',{method:'POST',body:form});
+    const p=restoreApproval.preview, matching=p.scope===(state.status.demo_mode?'demo':'real');
+    $('#restore-preview').innerHTML=`<p><strong>${escape(p.scope)} journal</strong> · ${p.counts.visits} visits · ${p.media_files} media files</p><p class="small muted">Created ${escape(date(p.created_at))}. ${p.counts.audio_jobs||0} audio results; ${p.counts.clip_labels||0} clip labels.</p>${(p.warnings||[]).map(w=>`<p class="small muted">${escape(w)}</p>`).join('')}${matching?'':'<p class="error-text">Switch to the matching journal before restoring this backup.</p>'}`;
+    $('#confirm-restore').disabled=!matching;
+    $('#restore-dialog').showModal();$('#backup-status').textContent='Backup checked. Review before restoring.';
+  }catch(error){$('#backup-status').textContent=error.message;toast(error.message);}finally{event.target.value='';}
+});
+for(const id of ['close-restore','cancel-restore']) $('#'+id).addEventListener('click',()=>$('#restore-dialog').close());
+$('#restore-dialog').addEventListener('close',()=>{
+  if(restoreApproval){const id=restoreApproval.upload_id;restoreApproval=null;api(`/api/backups/uploads/${id}`,{method:'DELETE'}).catch(error=>toast(error.message));}
+});
+$('#confirm-restore').addEventListener('click',()=>action($('#confirm-restore'),async()=>{
+  const result=await api('/api/backups/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({upload_id:restoreApproval.upload_id,fingerprint:restoreApproval.fingerprint,confirmed:true})});
+  $('#restore-dialog').close();$('#backup-status').textContent=`Restored ${result.visits} missing visits and ${result.media_restored} media files. Existing records were kept.${result.media_conflicts?' Some existing media differed; your local files were preserved.':''}`;
+  await refresh();await loadBackups();
+}));
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
@@ -297,15 +430,17 @@ async function refresh() {
     state.status = status; state.visits = visits.visits; state.species = species.species; state.summary = summary; state.updates = updates;
     const signature = JSON.stringify([state.visits, state.species]);
     if (signature !== state.signature) { state.signature = signature; renderLatest(); renderVisits(); renderCollection(); }
+    await Promise.all([loadLibrary(), loadRecap(), loadDiscoveries()]);
     renderStatus();
     renderUpdates();
     if (state.selected) {
-      const visit = state.visits.find(item => item.id === state.selected);
+      const visit = await api(`/api/visits/${state.selected}`);
       if (visit) { renderAudioEvidence(visit); renderDetailIdentification(visit); }
     }
     if (connectionFailed) toast('Your journal is connected again.');
     connectionFailed = false;
   } catch (error) { if (!connectionFailed) toast(`Can’t reach your journal. ${error.message}`); connectionFailed = true; } finally { refreshing = false; }
 }
+
 refresh();
 setInterval(refresh, 2500);

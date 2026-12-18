@@ -11,6 +11,7 @@ class Classifier:
         self.key = None
         self.interpreter = None
         self.labels = []
+        self.last_evidence = {}
 
     def unload(self):
         self.interpreter, self.key = None, None
@@ -44,6 +45,7 @@ class Classifier:
         self.interpreter, self.key = interpreter, key
 
     def predict(self, images, crop):
+        self.last_evidence = {}
         interpreter = self.interpreter
         inp = interpreter.get_input_details()[0]
         out = interpreter.get_output_details()[0]
@@ -68,4 +70,9 @@ class Classifier:
                 result = (result - zero) * scale
             scores.append(result)
         mean = np.mean(scores, axis=0)
+        frames = []
+        for result in scores:
+            index = int(np.argmax(result))
+            frames.append({'species': self.labels[index], 'confidence': round(float(result[index]), 5)})
+        self.last_evidence = {'version': 1, 'kind': 'visual', 'frame_count': len(frames), 'frames': frames}
         return [{"species": self.labels[int(i)], "confidence": round(float(mean[i]), 5)} for i in np.argsort(mean)[-5:][::-1]]

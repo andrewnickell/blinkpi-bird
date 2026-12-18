@@ -218,6 +218,9 @@ class AudioQueue:
             self.finish(identity, "ready" if row["next_window"] else "too_short")
             return
         detections = json.loads(row["detections"])
+        evidence = {} if row['next_window'] == 0 else json.loads(row.get('evidence') or '{}')
+        evidence.update(version=1, kind='audio')
+        evidence.setdefault('species', {})
         if np.max(np.abs(waveform)) >= 1e-5:
             # Decode is bounded. Recheck video/live/load immediately before invoking the model.
             reason = self.defer_reason()
@@ -229,6 +232,13 @@ class AudioQueue:
             for detection in self.model.predict(waveform, self.settings.config.audio_confidence_threshold):
                 detection.update(start_seconds=start, end_seconds=round(start + len(waveform) / RATE, 3))
                 detections.append(detection)
+                supporting = evidence['species'].setdefault(detection['scientific_name'], {'support': 0, 'windows': [], 'max_confidence': 0})
+                # A retry/resume of the same window never counts as independent evidence.
+                windows = {window['start_seconds']: window for window in supporting['windows']}
+                windows[start] = {'start_seconds': start, 'confidence': detection['confidence']}
+                supporting['windows'] = list(windows.values())
+                supporting['support'] = len(windows)
+                supporting['max_confidence'] = max(window['confidence'] for window in windows.values())
         # Keep the strongest supporting window for each heard species, with a bounded payload.
         best = {}
         for detection in detections:
@@ -236,11 +246,14 @@ class AudioQueue:
             if key not in best or detection["confidence"] > best[key]["confidence"]:
                 best[key] = detection
         detections = sorted(best.values(), key=lambda value: value["confidence"], reverse=True)[:20]
+        retained = {detection['scientific_name'] for detection in detections}
+        evidence['species'] = {name: value for name, value in evidence['species'].items() if name in retained}
         next_window = row["next_window"] + 1
+        evidence['analyzed_windows'] = next_window
         status = "queued" if min(duration, self.settings.config.audio_max_seconds) - next_window * WINDOW >= 1.5 else "ready"
-        self.store.execute("""UPDATE audio_jobs SET status=?,next_window=?,analyzed_seconds=analyzed_seconds+?,detections=?,
+        self.store.execute("""UPDATE audio_jobs SET status=?,next_window=?,analyzed_seconds=analyzed_seconds+?,detections=?,evidence=?,
             updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE visit_id=?""",
-            (status, next_window, len(waveform) / RATE, json.dumps(detections), identity))
+            (status, next_window, len(waveform) / RATE, json.dumps(detections), json.dumps(evidence), identity))
 
     def finish(self, identity, status):
         self.store.execute("UPDATE audio_jobs SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE visit_id=?", (status, identity))

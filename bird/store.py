@@ -31,7 +31,21 @@ class Store:
                     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
                 );
                 CREATE INDEX IF NOT EXISTS audio_status ON audio_jobs(status);
+                CREATE TABLE IF NOT EXISTS journal_meta (id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL DEFAULT 0);
+                INSERT OR IGNORE INTO journal_meta(id,revision) VALUES (1,0);
             """)
+            for table, column, declaration in (
+                ('visits', 'favorite', 'INTEGER NOT NULL DEFAULT 0'),
+                ('visits', 'evidence', "TEXT NOT NULL DEFAULT '{}'"),
+                ('audio_jobs', 'evidence', "TEXT NOT NULL DEFAULT '{}'"),
+            ):
+                columns = {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}
+                if column not in columns:
+                    db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {declaration}')
+            for table in ('visits', 'audio_jobs', 'clip_labels'):
+                for operation in ('INSERT', 'UPDATE', 'DELETE'):
+                    db.execute(f'''CREATE TRIGGER IF NOT EXISTS revision_{table}_{operation.lower()}
+                        AFTER {operation} ON {table} BEGIN UPDATE journal_meta SET revision=revision+1 WHERE id=1; END''')
             db.execute("UPDATE visits SET status='queued' WHERE status='processing'")
             db.execute("UPDATE audio_jobs SET status='queued' WHERE status='processing'")
 
@@ -66,21 +80,35 @@ class Store:
 
     def visits(self, limit=200, visual_threshold=.65, audio_threshold=.8):
         rows = self.rows("SELECT * FROM visits ORDER BY seen_at DESC LIMIT ?", (limit,))
+        return self.serialize(rows, visual_threshold, audio_threshold)
+
+    def revision(self):
+        return self.rows('SELECT revision FROM journal_meta WHERE id=1')[0]['revision']
+
+    def serialize(self, rows, visual_threshold=.65, audio_threshold=.8):
+        if not rows:
+            return []
+        rows = [dict(row) for row in rows]
         for row in rows:
             row["demo"] = row["source"].startswith("demo:")
             row["audio_reference"] = row["source"] == "demo:birdnet-reference"
             row["predictions"] = json.loads(row["predictions"])
+            row['evidence'] = json.loads(row.get('evidence') or '{}')
+            row['favorite'] = bool(row.get('favorite', 0))
             row["display_species"] = row["correction"] or row["species"] or ("No bird identified" if row["status"] == "no_bird" else "Unidentified visitor")
             if row["audio_reference"]:
                 row["display_species"] = "Birdsong listening test"
             row["clip_url"] = f"/media/{row['id']}/clip"
             row["thumb_url"] = f"/media/{row['id']}/thumb" if row["thumb"] else None
-        audio = {row["visit_id"]: row for row in self.rows("SELECT * FROM audio_jobs WHERE visit_id IN (SELECT id FROM visits ORDER BY seen_at DESC LIMIT ?)", (limit,))}
-        overrides = {row['visit_id']: row['species'] for row in self.rows('SELECT * FROM clip_labels')}
+        placeholders = ','.join('?' for _ in rows)
+        identities = tuple(row['id'] for row in rows)
+        audio = {row["visit_id"]: row for row in self.rows(f"SELECT * FROM audio_jobs WHERE visit_id IN ({placeholders})", identities)}
+        overrides = {row['visit_id']: row['species'] for row in self.rows(f'SELECT * FROM clip_labels WHERE visit_id IN ({placeholders})', identities)}
         for row in rows:
             job = audio.get(row["id"])
             if job:
                 job["detections"] = json.loads(job["detections"])
+                job['evidence'] = json.loads(job.get('evidence') or '{}')
             row["audio"] = job
             row['name_override'] = overrides.get(row['id'])
             row['identification'] = identify(row, visual_threshold, audio_threshold)
@@ -111,6 +139,6 @@ class Store:
                     db.execute("INSERT INTO audio_jobs(visit_id,status) VALUES (?,'queue_full')", (identity,))
                 return False
             db.execute("""INSERT INTO audio_jobs(visit_id) VALUES (?) ON CONFLICT(visit_id) DO UPDATE SET
-                status='queued',next_window=0,duration=NULL,analyzed_seconds=0,detections='[]',error=NULL,
+                status='queued',next_window=0,duration=NULL,analyzed_seconds=0,detections='[]',evidence='{}',error=NULL,
                 updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')""", (identity,))
             return True

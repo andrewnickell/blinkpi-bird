@@ -37,6 +37,8 @@ class Pipeline:
         self.worker_demo_mode = None
         self.import_error = None
         self.wake = threading.Event()
+        self.activity_lock = threading.RLock()
+        self.maintenance = threading.Event()
         self.stable = {}
 
     def start(self):
@@ -100,9 +102,10 @@ class Pipeline:
     def watch(self):
         while not self.stop.is_set():
             try:
-                if not self.settings.config.demo_mode:
-                    self.scan_inbox()
-                    self.capture.sync_once()
+                with self.activity_lock:
+                    if not self.maintenance.is_set() and not self.settings.config.demo_mode:
+                        self.scan_inbox()
+                        self.capture.sync_once()
                 self.import_error = None
             except Exception as exc:
                 self.import_error = str(exc)
@@ -142,18 +145,26 @@ class Pipeline:
                 self.store.execute("UPDATE visits SET status='needs_model',error=? WHERE id=?", ("Install the bird model and a compatible TFLite runtime to classify this clip.", identity))
                 return
             self.classifier.load(model, labels)
+            self.classifier.last_evidence = {}
             predictions = self.classifier.predict(frames, cfg.crop)
+            evidence = getattr(self.classifier, 'last_evidence', {}) or {}
             top = predictions[0]
             background = top["species"].lower() in {"background", "unknown", "__background__"}
             confident = top["confidence"] >= cfg.confidence_threshold
             species = top["species"] if confident and not background else None
             status = "no_bird" if confident and background else "ready"
-            self.store.execute("UPDATE visits SET status=?,species=?,confidence=?,predictions=? WHERE id=?", (status, species, top["confidence"], json.dumps(predictions), identity))
+            self.store.execute("UPDATE visits SET status=?,species=?,confidence=?,predictions=?,evidence=? WHERE id=?", (status, species, top["confidence"], json.dumps(predictions), json.dumps(evidence), identity))
         except Exception as exc:
             log.exception("Processing clip %s", identity)
             self.store.execute("UPDATE visits SET status='error',error=? WHERE id=?", (str(exc)[:1000], identity))
 
     def work_once(self):
+        with self.activity_lock:
+            if self.maintenance.is_set():
+                return 'idle'
+            return self._work_once()
+
+    def _work_once(self):
         if self.worker_demo_mode != self.settings.config.demo_mode:
             self.audio.model.unload()
             self.worker_demo_mode = self.settings.config.demo_mode
