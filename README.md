@@ -35,6 +35,42 @@ Git must be installed, `origin` must be configured, and the checked-out branch m
 
 **Local AI does not make Blink offline.** Capture and live view still require Blink’s services. Archived clips and classification remain local. Live view is an experimental hardware integration, not a continuous RTSP feed.
 
+## Birdsong from captured clips
+
+Optional audio identification uses **only the audio track already in each archived Blink MP4**. It never opens a microphone or runs continuous listening. The BirdNET-Pi application stack is not installed; we run its pinned BirdNET 2.4 FP16 acoustic model directly through the existing LiteRT CPU runtime, with one inference thread.
+
+For a new Pi install, use `bash scripts/install-pi.sh --capture --audio`. On an existing install:
+
+```bash
+.venv/bin/python -m pip install -e '.[inference]'
+.venv/bin/python scripts/download_audio_model.py
+```
+
+Restart the app, then enable **Identify bird sounds in captured clips** in Settings. Existing recent clips are queued automatically when audio is first enabled. **Analyze existing clips** explicitly queues another pass; the per-visit audio retry button queues just that visit. The default backlog limit is 100 pending clips. Excess new jobs are marked “queue full,” retain their videos, and can be retried later.
+
+Video and audio share **one processing worker**. Queued video jobs always run first. Audio runs in three-second windows, saves progress after each window, and yields before continuing. A new video therefore preempts the remaining audio work after the current window finishes. No image inference and acoustic inference run concurrently in this worker. Audio also waits during USB capture or live view and unloads its model when video needs priority or memory is low.
+
+Default guards, adjustable under Audio resource limits:
+
+- Defer at **60% total CPU usage** or higher.
+- Defer below **256 MB available memory**.
+- Defer at **75°C Pi temperature** or higher, when the sensor is available.
+- Analyze up to the **first 30 seconds** per clip and require **0.8 model confidence** for a sound suggestion.
+
+CPU measurements warm up before the first job. These are cooperative guards, not a hard resource reservation: an inference already running cannot be interrupted mid-window, and temperature monitoring is unavailable on some development computers. Pi speed and combined capture workload still need hardware testing. The FP16 model file is about 26 MB; runtime memory use is larger. Models are loaded lazily, never for missing/silent audio, and unloaded after idle periods.
+
+Clips without an audio track, insufficient audio, and failed videos receive explicit states without blocking image processing. Completed sound results appear under **Heard nearby · audio evidence** in the visit dialog, with a timestamp button to play the strongest supporting window. They never overwrite the species seen in the image or enter the visual species collection. A calling bird can be outside the frame. Confidence is a model score, not a calibrated probability; location/season filtering is not applied yet.
+
+The SQLite audio queue resumes at its saved window after a restart. Audio is off by default, pauses in demo mode, and does not fabricate sounds for the illustrated demo clips. The weights have noncommercial/share-alike terms; see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+To verify the actual decoder, queue, and model without a Blink camera:
+
+```bash
+.venv/bin/python scripts/verify_audio.py
+```
+
+This downloads a pinned upstream Eurasian Magpie test recording, puts it into an MP4, and processes it through an isolated journal under `data/audio-validation`. It respects the real load guards and saves `result.json`; no reference visits enter your real journal. This is a functional check, not a Raspberry Pi performance benchmark.
+
 ## Install on Pi 4
 
 Use **Raspberry Pi OS 64-bit**, with a supported Python version. Bookworm/Python 3.11 is the initial target; newer ARM64 Python releases may also work. Keep the Pi indoors with cooling and suitable power.
@@ -148,4 +184,4 @@ The server defaults to loopback. `--host 0.0.0.0` exposes it to the LAN. This fi
 
 See [THIRD_PARTY.md](THIRD_PARTY.md) for model provenance and component licenses.
 
-See [ROADMAP.md](ROADMAP.md) for BirdNET options and the suggested Pi-friendly next steps. Audio recognition is not installed or running in this version.
+See [ROADMAP.md](ROADMAP.md) for the suggested Pi-friendly next steps. Clip-based audio recognition is available; ambient microphone monitoring is not installed.

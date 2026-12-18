@@ -20,8 +20,18 @@ class Store:
                 );
                 CREATE INDEX IF NOT EXISTS visits_seen ON visits(seen_at DESC);
                 CREATE TABLE IF NOT EXISTS imports (source TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS audio_jobs (
+                    visit_id TEXT PRIMARY KEY REFERENCES visits(id),
+                    status TEXT NOT NULL DEFAULT 'queued', next_window INTEGER NOT NULL DEFAULT 0,
+                    duration REAL, analyzed_seconds REAL NOT NULL DEFAULT 0,
+                    detections TEXT NOT NULL DEFAULT '[]', error TEXT,
+                    model TEXT NOT NULL DEFAULT 'BirdNET 2.4 FP16',
+                    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+                );
+                CREATE INDEX IF NOT EXISTS audio_status ON audio_jobs(status);
             """)
             db.execute("UPDATE visits SET status='queued' WHERE status='processing'")
+            db.execute("UPDATE audio_jobs SET status='queued' WHERE status='processing'")
 
     @contextmanager
     def connect(self):
@@ -60,4 +70,26 @@ class Store:
             row["display_species"] = row["correction"] or row["species"] or ("No bird identified" if row["status"] == "no_bird" else "Unidentified visitor")
             row["clip_url"] = f"/media/{row['id']}/clip"
             row["thumb_url"] = f"/media/{row['id']}/thumb" if row["thumb"] else None
+        audio = {row["visit_id"]: row for row in self.rows("SELECT * FROM audio_jobs WHERE visit_id IN (SELECT id FROM visits ORDER BY seen_at DESC LIMIT ?)", (limit,))}
+        for row in rows:
+            job = audio.get(row["id"])
+            if job:
+                job["detections"] = json.loads(job["detections"])
+            row["audio"] = job
         return rows
+
+    def enqueue_audio(self, identity, limit=100, retry=False):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = db.execute("SELECT status FROM audio_jobs WHERE visit_id=?", (identity,)).fetchone()
+            if current and (not retry or current[0] in {"queued", "processing"}):
+                return False
+            pending = db.execute("SELECT COUNT(*) FROM audio_jobs WHERE status IN ('queued','processing')").fetchone()[0]
+            if pending >= limit:
+                if not current:
+                    db.execute("INSERT INTO audio_jobs(visit_id,status) VALUES (?,'queue_full')", (identity,))
+                return False
+            db.execute("""INSERT INTO audio_jobs(visit_id) VALUES (?) ON CONFLICT(visit_id) DO UPDATE SET
+                status='queued',next_window=0,duration=NULL,analyzed_seconds=0,detections='[]',error=NULL,
+                updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')""", (identity,))
+            return True

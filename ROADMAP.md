@@ -2,7 +2,7 @@
 
 ## Recommendation
 
-Get the feeder camera working first. Benchmark real clips on the actual Pi, then add sound recognition as an optional feature. A Pi 4 is supported by BirdNET-Pi, but that is not evidence that continuous audio, live video decoding, and image classification will all run comfortably together on this specific Pi.
+Clip-based BirdNET recognition is now implemented as an optional feature. It shares the video worker, yields after every three-second audio window, and defers during live view, USB capture, or high CPU/low memory/high temperature. No microphone monitoring is installed. The next step is benchmarking real Blink recordings on the actual Pi; support for BirdNET on a Pi 4 is not evidence that continuous audio and video will all run comfortably together.
 
 Do not install the entire BirdNET-Pi stack over this application. Its [upstream README](https://github.com/Nachtzuster/BirdNET-Pi#installation) explicitly says installing on other servers is unsupported; it includes its own web interface and multiple services. The [Cornell hardware guide](https://birdnet.cornell.edu/birdnet-pi/) recommends a Pi 4B or Pi 5 for the listening station by itself.
 
@@ -16,7 +16,7 @@ Instead, reuse the BirdNET acoustic model inside this application. The [BirdNET 
 
 Before choosing a default schedule, measure memory use, temperature/throttling, clip-processing time, and queue age on the actual Pi. Prefer processing a few frames per visit to repeatedly decoding entire videos. Keep live view on demand. Do not promise simultaneous 24/7 audio/video operation before a sustained hardware test.
 
-BirdNET model licenses have noncommercial/share-alike terms; see the [official model documentation](https://birdnet-team.github.io/BirdNET-Analyzer/stable/models.html) before distributing acoustic weights or turning this into a commercial product. No BirdNET code or models are installed in this version.
+BirdNET model licenses have noncommercial/share-alike terms; see the [official model documentation](https://birdnet-team.github.io/BirdNET-Analyzer/stable/models.html) before distributing acoustic weights or turning this into a commercial product. The optional installer downloads only the acoustic model/labels; it does not install the BirdNET-Pi stack.
 
 ## Other useful features, in order
 

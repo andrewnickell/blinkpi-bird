@@ -32,6 +32,13 @@ class SettingsUpdate(BaseModel):
     crop: list[float] = Field(default=[0, 0, 1, 1], min_length=4, max_length=4)
     live_camera: str = Field(default="", max_length=100)
     auto_update_check: bool = True
+    audio_enabled: bool = False
+    audio_confidence_threshold: float = Field(default=.8, ge=.1, le=.99)
+    audio_max_seconds: int = Field(default=30, ge=3, le=120)
+    audio_queue_limit: int = Field(default=100, ge=1, le=500)
+    audio_max_cpu_percent: int = Field(default=60, ge=20, le=95)
+    audio_min_free_mb: int = Field(default=256, ge=128, le=4096)
+    audio_max_temperature: int = Field(default=75, ge=40, le=85)
 
 
 class Correction(BaseModel):
@@ -54,6 +61,7 @@ def create_app(root=None, start_worker=True):
     store = Store(settings.data / "birds.sqlite3")
     pipeline = Pipeline(settings, store)
     live = LiveView(settings)
+    pipeline.audio.live_busy = lambda: live.state in {"connecting", "streaming"}
     demo = Demo(settings)
     updates = UpdateManager(settings)
 
@@ -97,6 +105,7 @@ def create_app(root=None, start_worker=True):
                 "model_installed": model_ok, "runtime_available": Classifier.runtime_available(),
                 "ffmpeg_available": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
                 "capture": pipeline.capture.status(), "import_error": pipeline.import_error,
+                "audio": pipeline.audio.status(),
                 "demo_mode": cfg.demo_mode, "live": demo.live_status() if cfg.demo_mode else live.status(),
                 "inbox": str(settings.data / "inbox")}
 
@@ -107,12 +116,23 @@ def create_app(root=None, start_worker=True):
 
     @app.put("/api/settings")
     def save_settings(body: SettingsUpdate):
+        was_audio_enabled = settings.config.audio_enabled
         try:
             settings.save(body.model_dump())
         except (ValueError, TypeError) as exc:
             raise HTTPException(422, str(exc)) from exc
         pipeline.wake.set()
+        if body.audio_enabled and not was_audio_enabled:
+            pipeline.audio.backfill()
         return {"saved": True}
+
+    @app.post("/api/audio/queue")
+    def queue_existing_audio():
+        if settings.config.demo_mode:
+            raise HTTPException(422, "Exit demo mode to analyze audio from real clips")
+        if not settings.config.audio_enabled:
+            raise HTTPException(422, "Enable clip audio identification in Settings first")
+        return {"queued": pipeline.audio.backfill(retry=True)}
 
     @app.post("/api/demo")
     async def demo_mode(body: DemoMode):
@@ -144,8 +164,8 @@ def create_app(root=None, start_worker=True):
     async def install_update(body: UpdateApproval, background: BackgroundTasks):
         if not hasattr(app.state, "request_shutdown"):
             raise HTTPException(409, "Start with blinkpi-bird serve to enable supervised updates")
-        if pipeline.capture.running or live.state in {"connecting", "streaming"} or store.rows("SELECT id FROM visits WHERE status='processing' LIMIT 1"):
-            raise HTTPException(409, "Wait for clip processing to finish and stop live view before updating")
+        if pipeline.capture.running or pipeline.audio.running or live.state in {"connecting", "streaming"} or store.rows("SELECT id FROM visits WHERE status='processing' LIMIT 1"):
+            raise HTTPException(409, "Wait for video/audio processing to finish and stop live view before updating")
         try:
             result = updates.prepare_install(body.target, body.token, body.confirmed)
         except (ValueError, RuntimeError) as exc:
@@ -227,6 +247,13 @@ def create_app(root=None, start_worker=True):
             raise HTTPException(422, "Demo identifications are examples. Exit demo mode to classify real footage.")
         changed = store.execute("UPDATE visits SET status='queued',error=NULL WHERE id=? AND status NOT IN ('processing','queued')", (identity,))
         return {"queued": bool(changed)}
+
+    @app.post("/api/visits/{identity}/audio/retry")
+    def retry_audio(identity: str):
+        require_visit(identity)
+        if settings.config.demo_mode or not settings.config.audio_enabled:
+            raise HTTPException(422, "Enable audio outside demo mode to analyze captured clips")
+        return {"queued": store.enqueue_audio(identity, settings.config.audio_queue_limit, retry=True)}
 
     @app.post("/api/reclassify")
     def reclassify():

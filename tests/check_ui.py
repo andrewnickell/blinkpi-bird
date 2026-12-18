@@ -64,6 +64,8 @@ def main():
                 expect(page.locator('[name=blinkpi_url]')).to_have_count(0)
                 expect(page.locator('#capture-title')).to_have_text('Capture runs on your Pi')
                 expect(page.locator('[name=capture_enabled]')).not_to_be_checked()
+                expect(page.locator('[name=audio_enabled]')).not_to_be_checked()
+                expect(page.locator('[name=audio_max_cpu_percent]')).to_have_value('60')
                 page.locator('[name=name]').fill("Dad's backyard")
                 page.locator('[name=usb_retention_days]').fill('14')
                 page.get_by_role('button', name='Save settings', exact=True).click()
@@ -113,9 +115,22 @@ def main():
                 page.get_by_role('button', name='Not now', exact=True).click()
                 expect(page.locator('#update-dialog')).to_be_hidden()
                 assert install_requests == [], 'Cancelling an update must not install anything'
+                visit_rows = httpx.get(url + '/api/visits').json()
+                visit_rows['visits'][0]['audio'] = {'status': 'ready', 'analyzed_seconds': 2,
+                    'error': None, 'detections': [{'species': 'Pica pica (Eurasian Magpie)',
+                    'confidence': .97, 'start_seconds': .5, 'end_seconds': 1.5}]}
+                page.route('**/api/visits', lambda route: route.fulfill(json=visit_rows))
+                page.get_by_role('button', name='Feeder journal').click()
+                page.locator('#latest-play').click()
+                expect(page.locator('#audio-detections')).to_contain_text('Eurasian Magpie')
+                expect(page.locator('#detail-title')).to_have_text('Northern Cardinal')
+                page.locator('.heard-detection').click()
+                assert page.locator('#detail-video').evaluate('(video) => video.currentTime') >= .4
+                page.screenshot(path=str(output / 'audio-evidence.png'), full_page=True)
+                page.locator('#close-dialog').click()
                 assert not errors, errors
                 browser.close()
-                print('Browser checks passed: journal, playback, corrections, desktop/mobile, isolated demo, simulated feeder playback, and explicit update review/cancellation; no JavaScript errors.')
+                print('Browser checks passed: journal, desktop/mobile, demo, update approval, audio settings and separate heard-species evidence with timestamp playback; no JavaScript errors.')
         finally:
             if os.name == 'nt':
                 subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True)

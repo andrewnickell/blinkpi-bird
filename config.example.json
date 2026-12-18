@@ -10,5 +10,15 @@
   "model_path": "models/birds.tflite",
   "labels_path": "models/labels.txt",
   "blink_auth_path": "data/blink-auth.json",
-  "live_camera": ""
+  "live_camera": "",
+  "audio_enabled": false,
+  "audio_confidence_threshold": 0.8,
+  "audio_max_seconds": 30,
+  "audio_queue_limit": 100,
+  "audio_max_cpu_percent": 60,
+  "audio_min_free_mb": 256,
+  "audio_max_temperature": 75,
+  "audio_model_path": "models/birdnet-2.4.tflite",
+  "audio_labels_path": "models/birdnet-labels.txt",
+  "audio_names_path": "models/birdnet-names.json"
 }

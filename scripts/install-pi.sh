@@ -3,12 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 capture=false
-if [[ ${1:-} == --capture && $# == 1 ]]; then
-  capture=true
-elif [[ $# != 0 ]]; then
-  echo 'Usage: bash scripts/install-pi.sh [--capture]' >&2
-  exit 1
-fi
+audio=false
+for option in "$@"; do
+  case "$option" in
+    --capture) capture=true ;;
+    --audio) audio=true ;;
+    *) echo 'Usage: bash scripts/install-pi.sh [--capture] [--audio]' >&2; exit 1 ;;
+  esac
+done
 if [[ $EUID == 0 ]]; then
   echo 'Run as your normal Pi account; the installer uses sudo for host configuration.' >&2
   exit 1
@@ -24,6 +26,10 @@ python3 -m venv .venv
 # LiteRT provides ARM64 CPU wheels; pip fails clearly if this Python is unsupported.
 .venv/bin/python -m pip install -e '.[live,inference]'
 .venv/bin/python scripts/download_model.py
+if $audio; then
+  .venv/bin/python scripts/download_audio_model.py
+  .venv/bin/python -c 'from bird.config import Settings; from pathlib import Path; Settings(Path(".")).save({"audio_enabled": True})'
+fi
 .venv/bin/python -c 'from bird.config import Settings; from pathlib import Path; Settings(Path("."))'
 echo 'Installed. Start: .venv/bin/blinkpi-bird serve --host 0.0.0.0'
 echo 'Optional Blink live sign-in: .venv/bin/blinkpi-bird login'

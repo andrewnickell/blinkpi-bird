@@ -15,6 +15,7 @@ from PIL import Image
 
 from .classifier import Classifier
 from .capture import Capture
+from .audio import AudioQueue
 
 log = logging.getLogger(__name__)
 MAX_CLIP_BYTES = 200 * 1024 * 1024
@@ -31,6 +32,7 @@ class Pipeline:
         self.stop = threading.Event()
         self.threads = []
         self.capture = Capture(self)
+        self.audio = AudioQueue(self)
         self.import_error = None
         self.wake = threading.Event()
         self.stable = {}
@@ -66,6 +68,8 @@ class Pipeline:
         timestamp = seen_at or datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
         self.store.add((identity, source, camera, timestamp, now()))
         self.store.mark_import(source)
+        if self.settings.config.audio_enabled:
+            self.store.enqueue_audio(identity, self.settings.config.audio_queue_limit)
         return identity
 
     def scan_inbox(self):
@@ -147,17 +151,24 @@ class Pipeline:
             log.exception("Processing clip %s", identity)
             self.store.execute("UPDATE visits SET status='error',error=? WHERE id=?", (str(exc)[:1000], identity))
 
+    def work_once(self):
+        if self.settings.config.demo_mode:
+            self.audio.reason = "demo_mode"
+            self.audio.model.unload()
+            return "idle"
+        rows = self.store.rows("SELECT * FROM visits WHERE status='queued' ORDER BY imported_at LIMIT 1")
+        if rows:
+            self.audio.reason = "video_priority"
+            self.audio.model.unload()
+            self.process(rows[0])
+            return "video"
+        return "audio" if self.audio.step() else "idle"
+
     def work(self):
         while not self.stop.is_set():
             try:
-                if self.settings.config.demo_mode:
-                    self.stop.wait(1)
-                    continue
-                rows = self.store.rows("SELECT * FROM visits WHERE status='queued' ORDER BY imported_at LIMIT 1")
-                if rows:
-                    self.process(rows[0])
-                else:
-                    self.stop.wait(1)
+                action = self.work_once()
+                self.stop.wait(.25 if action == "audio" else 1 if action == "idle" else 0)
             except Exception:
                 log.exception("Worker failure")
                 self.stop.wait(3)

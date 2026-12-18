@@ -111,6 +111,17 @@ function renderStatus() {
   $('#inbox-path').textContent = s.inbox;
   $('#sync-detail').textContent = capture.error || s.import_error || 'Built-in capture sends clips directly to your journal. No separate BlinkPi server is needed.';
   renderLive(s.live);
+  renderAudioStatus(s.audio);
+}
+const audioLabels = { queued: 'Waiting for a quiet moment on the Pi', processing: 'Listening to this clip…', ready: 'Audio analysis complete', no_audio: 'This clip has no audio track', too_short: 'Not enough audio to analyze', needs_model: 'Audio model setup needed', queue_full: 'Not queued: audio backlog is full', video_error: 'Audio skipped because the video could not be read', error: 'Audio analysis needs attention' };
+function renderAudioStatus(audio) {
+  const reasons = { disabled: 'Clip audio identification is off.', demo_mode: 'Paused in demo mode. The illustrated samples have no birdsong.', live_view: 'Paused while live view is open.', capturing: 'Waiting for USB capture to finish.', video_priority: 'Video jobs are being processed first.', measuring_load: 'Measuring the current CPU load…', cpu_busy: 'Waiting for CPU usage to fall.', low_memory: 'Waiting for more available memory.', too_warm: 'Waiting for the Pi to cool down.', idle: 'Ready for captured clips.', analyzing: 'Listening to a three-second window.', stopping: 'Stopping audio work.' };
+  const queued = (audio.counts.queued || 0) + (audio.counts.processing || 0);
+  $('#audio-status').textContent = `${reasons[audio.reason] || 'Waiting for the next clip.'} ${queued} audio clips pending.`;
+  const r = audio.resources;
+  $('#audio-resources').textContent = r.cpu_percent == null ? '' : `Last health check: ${r.cpu_percent}% CPU · ${r.available_mb} MB available${r.temperature_c == null ? ' · temperature unavailable on this computer' : ` · ${r.temperature_c.toFixed(1)}°C`}.`;
+  $('#audio-setup').hidden = audio.model_installed;
+  $('#queue-audio').disabled = !audio.enabled || state.status.demo_mode;
 }
 let liveTimer;
 function renderLive(live) {
@@ -154,7 +165,15 @@ function openVisit(id) {
   $('#predictions').innerHTML = visit.predictions.map(p => `<div class="prediction"><span>${escape(common(p.species))}</span><span>${Math.round(p.confidence * 100)}%</span></div>`).join('');
   $('#correction').value = visit.correction || '';
   $('#species-options').innerHTML = [...new Set([...visit.predictions.map(p => p.species), ...state.species.map(s => s.name)])].map(name => `<option value="${escape(name)}"></option>`).join('');
+  renderAudioEvidence(visit);
   $('#visit-dialog').showModal();
+}
+function renderAudioEvidence(visit) {
+  const audio = visit.audio;
+  $('#detail-audio-status').textContent = visit.demo ? 'Illustrated demo clips contain no sound.' : audio ? `${audioLabels[audio.status] || audio.status}${audio.analyzed_seconds ? ` · ${audio.analyzed_seconds.toFixed(1)} seconds analyzed` : ''}${audio.error ? ` · ${audio.error}` : ''}${audio.status === 'ready' && !audio.detections.length ? ' · No bird sounds above your confidence threshold.' : ''}` : 'Audio has not been queued. Enable clip audio identification in Settings.';
+  $('#audio-detections').innerHTML = (audio?.detections || []).map(d => `<button class="heard-detection" data-seek="${Number(d.start_seconds)}"><span>${escape(common(d.species))}<small>${Number(d.start_seconds).toFixed(1)}–${Number(d.end_seconds).toFixed(1)} seconds · play this moment</small></span><span>${Math.round(d.confidence * 100)}%</span></button>`).join('');
+  $('#audio-detections').querySelectorAll('[data-seek]').forEach(button => button.addEventListener('click', () => { $('#detail-video').currentTime = Number(button.dataset.seek); $('#detail-video').play().catch(error => toast(error.message)); }));
+  $('#retry-audio').hidden = visit.demo || !state.status.audio.enabled;
 }
 $('#close-dialog').addEventListener('click', () => $('#visit-dialog').close());
 $('#visit-dialog').addEventListener('close', () => { $('#detail-video').pause(); $('#detail-video').removeAttribute('src'); $('#detail-video').load(); state.selected = null; });
@@ -162,6 +181,8 @@ $('#correction-form').addEventListener('submit', event => { event.preventDefault
 async function saveCorrection(species) { await action($('#correction-form button[type=submit]'), async () => { await api(`/api/visits/${state.selected}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ species }) }); $('#visit-dialog').close(); toast(species ? 'Identification saved in your visitor book.' : 'Using the model’s identification again.'); await refresh(); }); }
 $('#clear-correction').addEventListener('click', () => saveCorrection(null));
 $('#retry-clip').addEventListener('click', () => action($('#retry-clip'), async () => { await api(`/api/visits/${state.selected}/retry`, { method: 'POST' }); $('#visit-dialog').close(); toast('Clip queued for another look.'); await refresh(); }));
+$('#retry-audio').addEventListener('click', () => action($('#retry-audio'), async () => { const result = await api(`/api/visits/${state.selected}/audio/retry`, { method: 'POST' }); toast(result.queued ? 'Clip audio queued. Video processing keeps priority.' : 'Audio is already queued, or the queue is full.'); $('#visit-dialog').close(); await refresh(); }));
+$('#queue-audio').addEventListener('click', () => action($('#queue-audio'), async () => { const result = await api('/api/audio/queue', { method: 'POST' }); toast(`${result.queued} audio clips queued for idle-time analysis.`); await refresh(); }));
 $('#upload').addEventListener('change', async event => {
   const file = event.target.files[0]; if (!file) return;
   if (file.size > 200 * 1024 * 1024) { toast('Choose a clip smaller than 200 MB.'); event.target.value = ''; return; }
@@ -173,7 +194,7 @@ $('#upload').addEventListener('change', async event => {
 async function loadSettings() {
   const settings = await api('/api/settings');
   const form = $('#settings-form');
-  for (const [key, value] of Object.entries(settings)) { if (key === 'crop') value.forEach((n, i) => form.elements[`crop${i}`].value = n); else if (['capture_enabled', 'auto_update_check'].includes(key)) form.elements[key].checked = value; else if (form.elements[key]) form.elements[key].value = value; }
+  for (const [key, value] of Object.entries(settings)) { if (key === 'crop') value.forEach((n, i) => form.elements[`crop${i}`].value = n); else if (['capture_enabled', 'auto_update_check', 'audio_enabled'].includes(key)) form.elements[key].checked = value; else if (form.elements[key]) form.elements[key].value = value; }
 }
 $('#settings-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -184,6 +205,8 @@ $('#settings-form').addEventListener('submit', event => {
     values.crop = crop; values.poll_seconds = Number(values.poll_seconds); values.confidence_threshold = Number(values.confidence_threshold);
     values.capture_enabled = event.target.elements.capture_enabled.checked;
     values.auto_update_check = event.target.elements.auto_update_check.checked;
+    values.audio_enabled = event.target.elements.audio_enabled.checked;
+    for (const key of ['audio_confidence_threshold', 'audio_max_seconds', 'audio_max_cpu_percent', 'audio_min_free_mb', 'audio_max_temperature', 'audio_queue_limit']) values[key] = Number(values[key]);
     values.usb_retention_days = Number(values.usb_retention_days);
     await api('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
     toast('Settings saved. Your feeder is ready for its next visitor.'); await refresh();
@@ -241,6 +264,10 @@ async function refresh() {
     if (signature !== state.signature) { state.signature = signature; renderLatest(); renderVisits(); renderCollection(); }
     renderStatus();
     renderUpdates();
+    if (state.selected) {
+      const visit = state.visits.find(item => item.id === state.selected);
+      if (visit) renderAudioEvidence(visit);
+    }
     if (connectionFailed) toast('Your journal is connected again.');
     connectionFailed = false;
   } catch (error) { if (!connectionFailed) toast(`Can’t reach your journal. ${error.message}`); connectionFailed = true; } finally { refreshing = false; }

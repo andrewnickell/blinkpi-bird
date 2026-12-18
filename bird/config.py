@@ -19,6 +19,16 @@ class Config:
     labels_path: str = "models/labels.txt"
     blink_auth_path: str = "data/blink-auth.json"
     live_camera: str = ""
+    audio_enabled: bool = False
+    audio_confidence_threshold: float = 0.8
+    audio_max_seconds: int = 30
+    audio_queue_limit: int = 100
+    audio_max_cpu_percent: int = 60
+    audio_min_free_mb: int = 256
+    audio_max_temperature: int = 75
+    audio_model_path: str = "models/birdnet-2.4.tflite"
+    audio_labels_path: str = "models/birdnet-labels.txt"
+    audio_names_path: str = "models/birdnet-names.json"
 
     def validate(self):
         if not 10 <= self.poll_seconds <= 3600:
@@ -37,6 +47,18 @@ class Config:
             raise ValueError("USB retention must be between 1 and 90 days")
         if not 1 <= len(self.name) <= 80:
             raise ValueError("Garden name must be 1–80 characters")
+        if not isinstance(self.audio_enabled, bool):
+            raise ValueError("Audio enabled must be true or false")
+        for value, low, high, label in (
+            (self.audio_confidence_threshold, .1, .99, "Audio confidence"),
+            (self.audio_max_seconds, 3, 120, "Audio duration"),
+            (self.audio_queue_limit, 1, 500, "Audio queue limit"),
+            (self.audio_max_cpu_percent, 20, 95, "Audio CPU limit"),
+            (self.audio_min_free_mb, 128, 4096, "Audio memory reserve"),
+            (self.audio_max_temperature, 40, 85, "Audio temperature limit"),
+        ):
+            if not low <= value <= high:
+                raise ValueError(f"{label} must be between {low} and {high}")
 
 
 class Settings:

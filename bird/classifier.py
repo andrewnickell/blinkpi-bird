@@ -12,6 +12,9 @@ class Classifier:
         self.interpreter = None
         self.labels = []
 
+    def unload(self):
+        self.interpreter, self.key = None, None
+
     @staticmethod
     def runtime_available():
         try:
