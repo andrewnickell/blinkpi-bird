@@ -1,0 +1,25 @@
+# Decisions
+
+Append-only. Format: **date — decision.** Why. Consequence/alternatives. Dates for early entries are approximate (the work spanned several sessions ending 2026-12-18); the order is correct.
+
+1. **Embed BlinkPi instead of calling it over HTTP.** One app, one port, one install; the capture engine lives in `blink_usb_bridge/` with local modifications recorded in UPSTREAM.md. Upstream web UI/CLI/wipe are not installed.
+2. **Local inference only, TFLite/LiteRT on CPU.** Privacy and no running cost. Image model and BirdNET share one worker; video preempts audio; audio uses 3-second windows with load guards. Multi-bird-per-clip detection deferred until measured on a real Pi 4.
+3. **Evidence-based naming, not raw top-1.** Visual needs ≥2 agreeing frames over threshold; audio needs 2 agreeing windows or one ≥95%. Seen and Heard always labeled; heard-only birds never enter the visual collection. Confidence is a model score, not a probability. Why: false confident labels would undermine trust for a non-technical recipient.
+4. **Demo mode is a separate journal** (`data/demo`) with public-domain USFWS photos and an optional real birdsong reference. Real and sample data never mix; capture pauses in demo.
+5. **Camera scope everywhere.** Top-right picker (All / each camera) filters latest, counts, visitor book, collection, recap, insights, briefing. Inspired by a reference UI the user supplied. Live view stays one camera at a time (Blink and Pi limits).
+6. **Per-camera profiles** (role, mode inherit/video/audio/both/archive, crop) so a busy wide camera can archive without filling the analysis queue.
+7. **Storage cleanup removes only videos,** keeping visit rows, thumbnails and evidence; protects favorites, pending jobs and clips still on the Blink USB buffer; always previews first; automatic mode off by default.
+8. **Backups never include secrets or location,** merge non-destructively, and keep demo/real scopes separate. Format name `blinkpi-bird-journal` retained across the rename.
+9. **Rename to blinkybird but keep legacy names** (repo, service unit, `blinkpi-bird` command, backup format, `BIRD_HOME`) so existing installs keep updating.
+10. **Tailscale integration is read-only status + guidance.** The one-time sign-in happens on the Pi because anyone who can reach the dashboard can open Settings. Private HTTPS via Tailscale Serve; no public Funnel.
+11. **Family accounts are optional and local.** The owner can only be created by a local command on the Pi (never over the network). Viewers are read-only via a path allow-list. Accounts require HTTPS or localhost. Salted PBKDF2 (600k) + hashed session tokens, 7-day sessions, login throttle. Stored outside backups.
+12. **Web push is owner-only, opt-in, best-effort,** with VAPID keys local to the Pi, hourly per-species cap, quiet hours (browser tz at save time), no media or coordinates sent. Requires accounts first so strangers on an open LAN cannot enroll.
+13. **Scheduled backups go only to an owner-designated folder** (`backup-target.txt` + `.blinkybird` marker) on a mounted volume; skipped if absent. The web UI cannot choose arbitrary filesystem paths (path-traversal/safety).
+14. **Field guide is shipped offline** (`field-guide.json`, 30 species with source links to Cornell All About Birds / Wildlife Trusts). Published facts are kept separate from what the cameras observed. Illustrations are generated SVG from three colors, not copied artwork. Chosen over live API lookups for privacy, offline use, and licensing clarity. eBird taxonomy used only as a naming reference.
+15. **Read-only "extras" (briefing, memories, frame, annual PDF) reuse the Library index.** No new inference or tables. "Since you last visited" lives in the browser (localStorage) so the Pi stores nothing per viewer; applies only after >2 h away so reloads don't zero it.
+16. **Visit grouping is optional** (checkbox) so every recording stays browsable; a run is consecutive recordings of the same identified species on the same camera with gaps ≤120 s and no review needed (`Library.query(grouped=True)`); an intervening species ends the run; the viewer plays group members in order.
+17. **Hover previews are mouse-only, delayed 450 ms, one at a time, skipped for reduced-motion and during live view** to protect the Pi's bandwidth/CPU.
+18. **Picture-in-picture for the live feed uses canvas → `captureStream` → hidden `<video>`** because live view is polled JPEG frames, not a video stream. Demo playback uses native PiP.
+19. **Appearance: sun/monitor/moon control** in the sidebar and mobile header; preference is per-browser; default follows the system. Dark theme is a variable swap, not a second stylesheet.
+20. **No front-end framework or build step.** Keeps the Pi install simple and the code inspectable; cost is global-scope discipline (see gotchas).
+21. **Memory system in `docs/memory/` + `AGENTS.md` (2026-12-18).** Long context was being lost across sessions/providers; small topical files plus an index let a session load only what it needs. `CLAUDE.md` simply imports `AGENTS.md`.
