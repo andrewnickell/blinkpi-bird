@@ -235,6 +235,7 @@ def main():
                 page.locator('#tail-refresh').click()
                 expect(page.locator('#tail-command')).to_contain_text('sudo tailscale up')
                 expect(page.locator('#tail-address')).to_be_hidden()
+                page.locator('.demo-tucked > summary').click()
                 page.get_by_role('button', name='Enter demo mode', exact=True).click()
                 expect(page.locator('#demo-banner')).to_be_visible()
                 page.get_by_role('button', name='Feeder journal').click()

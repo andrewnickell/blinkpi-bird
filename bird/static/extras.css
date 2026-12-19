@@ -64,3 +64,9 @@ body.kiosk .view-tools { position:sticky; top:8px; z-index:5; }
   .frame-caption { left:16px; bottom:84px; }
 }
 @media (prefers-reduced-motion:reduce) { .frame-controls { transition:none; } }
+
+/* Demo mode lives at the very bottom of Settings, collapsed. */
+.demo-tucked { margin-top:8px; }
+.demo-tucked > summary { cursor:pointer; color:var(--muted); font-size:13px; list-style:none; }
+.demo-tucked > summary::-webkit-details-marker { display:none; }
+.demo-tucked[open] > summary { margin-bottom:8px; }

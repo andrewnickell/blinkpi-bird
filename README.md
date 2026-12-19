@@ -52,7 +52,7 @@ Under Settings, **Journal backups** exports a ZIP containing the database, manua
 
 ## Explore without a camera
 
-Choose **Try demo mode** in the empty journal, or **Enter demo mode** under Settings. You can also start with `blinkybird serve --demo`.
+Choose **Try demo mode** in the empty journal, or **Enter demo mode** in the collapsed *Practice mode* section at the very bottom of Settings. You can also start with `blinkybird serve --demo`.
 
 Demo mode includes six photo visits across two sample cameras. Use the top-right camera selector to switch between Feeder, Garden, and All cameras. The latest visit, counts, visitor book, species collection, and daily recap follow that selection. Discoveries still mark the first sighting or sound across the whole backyard. Live playback uses one feed at a time. FFmpeg turns the bundled USFWS photographs into short still clips with sample scores. Photo credits are in [THIRD_PARTY.md](THIRD_PARTY.md).
 
