@@ -27,6 +27,7 @@ let toastTimer;
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').hidden = true, 6500); }
 async function api(path, options = {}) {
   const response = await fetch(path, { ...options, headers: { 'X-Bird-Client': 'journal', ...options.headers } });
+  if (response.status === 401) location.reload();
   if (!response.ok) {
     let detail;
     try { detail = (await response.json()).detail; } catch { detail = response.statusText; }
@@ -87,7 +88,7 @@ function libraryPath() {
     species: $('#filter-species').value, camera: $('#filter-camera').value,
     date_from: state.filter === 'today' ? localDay() : $('#filter-from').value,
     date_to: state.filter === 'today' ? localDay() : $('#filter-to').value,
-    offset_minutes: new Date().getTimezoneOffset(), review: state.filter === 'review',
+    grouped: $('#group-runs').checked, offset_minutes: new Date().getTimezoneOffset(), review: state.filter === 'review',
     favorite: $('#filter-favorites').checked, sort: $('#filter-sort').value, limit: 60, offset: state.offset});
   return `/api/library?${params}`;
 }
@@ -117,7 +118,7 @@ function visitCard(v) {
   const name = escape(common(v.display_species));
   return `<button class="visit-card" data-visit="${escape(v.id)}" aria-label="View ${name} at ${escape(time(v.seen_at))}">
     <span class="media-cover"><img class="card-image" src="${escape(v.thumb_url || '/static/branch.svg')}" alt="" loading="lazy">${durationBadge(v)}</span>
-    <div class="card-body"><h3>${name}${v.favorite ? ' &#9733;' : ''}</h3>
+    <div class="card-body">${v.recordings?.length > 1 ? `<span class="run-count">${v.recordings.length} recordings</span>` : ''}<h3>${name}${v.favorite ? ' &#9733;' : ''}</h3>
     <div class="card-meta">${escape(date(v.seen_at, {month:'short',day:'numeric'}))}, ${escape(time(v.seen_at))} &middot; ${escape(v.camera)}</div>
     ${confidenceBadge(v)}${first}</div></button>`;
 }
@@ -133,7 +134,7 @@ function renderVisits() {
   const result=state.library, visits=result.visits;
   $('#visit-count').textContent=result.total;
   const markup=visits.length?visits.map(visitCard).join(''):'<div class="empty-state"><h3>No visits found here yet.</h3><p>Try another species, date, or evidence filter.</p></div>';
-  if ($('#visits').innerHTML!==markup) { $('#visits').innerHTML=markup; wireVisits($('#visits')); }
+  if (state.renderedBook !== markup) { state.renderedBook = markup; $('#visits').innerHTML=markup; wireVisits($('#visits')); }
   $('#page-info').textContent=result.total?`${state.offset+1} to ${state.offset+visits.length} of ${result.total} visits`:'0 visits';
   $('#previous-page').disabled=!state.offset; $('#next-page').disabled=!result.has_more;
   $('#library-note').textContent=result.modality_help || 'Search every visit in your journal.';
@@ -421,6 +422,7 @@ function renderDetailIdentification(visit) {
 }
 function renderAudioEvidence(visit) {
   const audio = visit.audio;
+  renderTimeline(visit);
   $('#sound-note').hidden = !audio?.detections?.length;
   $('#detail-audio-status').textContent = visit.demo && !visit.audio_reference ? 'Demo photo clips contain no sound.' : audio ? `${audioLabels[audio.status] || audio.status}${audio.analyzed_seconds ? ` · ${audio.analyzed_seconds.toFixed(1)} seconds analyzed` : ''}${audio.error ? ` · ${audio.error}` : ''}${audio.status === 'ready' && !audio.detections.length ? ' · No bird sounds above your confidence threshold.' : ''}` : visit.audio_reference ? 'Real reference audio, with a waveform cover. Play it, then run BirdNET below to calculate a fresh identification.' : 'Audio has not been queued. Enable clip audio identification in Settings.';
   $('#audio-detections').innerHTML = (audio?.detections || []).map(d => `<button class="heard-detection" data-seek="${Number(d.start_seconds)}"><span>${escape(common(d.species))}<small>${Number(d.start_seconds).toFixed(1)}–${Number(d.end_seconds).toFixed(1)} seconds${visit.clip_url ? ' · play this moment' : ''}</small></span><span>${Math.round(d.confidence * 100)}%</span></button>`).join('');
@@ -774,7 +776,7 @@ async function refresh() {
   refreshing = true;
   const revision = scopeRevision;
   try {
-    const [status, visits, species, summary, updates, heard] = await Promise.all([api('/api/status'), api(scoped('/api/visits')), api(scoped('/api/species')), api(scoped(`/api/summary?offset_minutes=${new Date().getTimezoneOffset()}`)), api('/api/updates'), api(scoped('/api/species?source=audio'))]);
+    const [status, visits, species, summary, updates, heard] = await Promise.all([api('/api/status'), api(scoped('/api/visits')), api(scoped('/api/species')), api(scoped(`/api/summary?offset_minutes=${new Date().getTimezoneOffset()}`)), isFamilyViewer ? {state:'current'} : api('/api/updates'), api(scoped('/api/species?source=audio'))]);
     if (revision !== scopeRevision) return;
     state.heard = heard.species;
     state.status = status; state.visits = visits.visits; state.species = species.species; state.summary = summary; state.updates = updates;
@@ -782,6 +784,7 @@ async function refresh() {
     if (signature !== state.signature) { state.signature = signature; renderLatest(); renderVisits(); renderCollection(); }
     await Promise.all([loadLibrary(), loadRecap(), loadDiscoveries()]);
     renderStatus();
+    window.refreshExtras?.();
     if (['settings','cameras'].includes(state.page) && Date.now() - lastHealthRefresh > 10000) {
       lastHealthRefresh = Date.now();
       loadCaptureHealth().catch(error => { $('#health-status').textContent = error.message; });
@@ -876,38 +879,30 @@ for (const button of document.querySelectorAll('[data-source]')) {
   });
 }
 $('#close-bird').onclick = () => $('#bird-profile').close();
-const fieldNotes = new Map([
-  ['Northern Cardinal', 'Female cardinals sometimes sing while tending their nests.'],
-  ['Blue Jay', 'Look for Blue Jays near oak trees. Acorns are one of their favorite foods.'],
-  ['American Goldfinch', 'Goldfinches often wait until summer to nest, when they can gather soft thistle and milkweed fibers.']
-]);
+let profileRequest = 0;
 async function openProfile(name) {
-  const profile = await api(scoped('/api/bird-profile?' + new URLSearchParams({species: name})));
-  if (!profile.visits) { toast('This species has no visits in the selected view.'); return; }
-  $('#bird-name').textContent = common(name);
+  const request = ++profileRequest, scope = scopeRevision;
+  const query = new URLSearchParams({species:name, offset_minutes:new Date().getTimezoneOffset()});
+  const [profile, guide] = await Promise.all([
+    api(scoped('/api/bird-profile?' + query)),
+    api(scoped('/api/guide?' + query + '&zone_name=' + journalZone)),
+    fieldGuide.ready()
+  ]);
+  if (scope !== scopeRevision || request !== profileRequest) return;
+  fieldGuide.render(name, profile, guide);
   const day = value => date(value, {month:'short', day:'numeric', year:'numeric'});
-  $('#bird-history').textContent = `${profile.visits} visits from ${day(profile.first)} to ${day(profile.last)}. Seen ${profile.seen} times and heard ${profile.heard} times.`;
-  const [camera, count] = Object.entries(profile.cameras).sort((a,b) => b[1] - a[1])[0];
-  const fact = $('#bird-fact');
-  fact.textContent = `${camera} recorded ${count} of these visits.`;
-  const note = fieldNotes.get(common(name));
-  if (note) {
-    const guide = document.createElement('a');
-    guide.href = 'https://www.allaboutbirds.org/guide/' + common(name).replaceAll(' ', '_');
-    guide.textContent = 'Cornell Lab field guide';
-    guide.target = '_blank';
-    guide.rel = 'noreferrer';
-    fact.append(' ' + note + ' ', guide);
-  }
   const gallery = $('#bird-highlights');
-  gallery.innerHTML = profile.highlights.filter(v => v.observations.some(o =>
-    o.source === 'visual' && common(o.name).toLowerCase() === common(name).toLowerCase())).map(visitCard).join('');
+  const photos = profile.highlights.filter(v => v.thumb_url && v.observations.some(o =>
+    o.source === 'visual' && common(o.name).toLowerCase() === common(name).toLowerCase()));
+  gallery.innerHTML = photos.slice(1, 3).map(visitCard).join('');
+  gallery.hidden = photos.length < 2;
+  fieldGuide.portrait(photos[0]);
   wireVisits(gallery);
   const calls = $('#bird-calls');
   calls.replaceChildren();
   for (const visit of profile.highlights) {
     const call = visit.audio?.detections.find(d => common(d.species).toLowerCase() === common(name).toLowerCase());
-    if (!call || !visit.clip_url || !visit.observations.some(o => o.source === 'audio' && o.name === call.species)) continue;
+    if (!call || !visit.clip_url || !visit.observations.some(o => o.source === 'audio' && common(o.name).toLowerCase() === common(name).toLowerCase())) continue;
     const button = document.createElement('button');
     button.className = 'heard-detection';
     button.textContent = `Play call from ${day(visit.seen_at)} at ${call.start_seconds} seconds`;
@@ -920,6 +915,7 @@ async function openProfile(name) {
     };
     calls.append(button);
   }
+  if (!calls.childElementCount) calls.textContent = 'No matching calls saved for this view yet.';
   const audio = document.createElement('audio');
   audio.id = 'profile-player';
   audio.controls = true;
@@ -930,6 +926,7 @@ async function openProfile(name) {
     calls.replaceChildren();
   };
   gallery.onclick = () => audio.pause();
+  $('#guide-portrait').onclick = () => audio.pause();
   $('#bird-visits').onclick = () => {
     $('#bird-profile').close();
     resetFilters();
@@ -940,6 +937,7 @@ async function openProfile(name) {
     $('.visits-section').scrollIntoView();
   };
   $('#bird-profile').showModal();
+  $('#bird-profile').scrollTop = 0;
 }
 
 let cameraRows = [];
@@ -970,6 +968,7 @@ function renderCameraGrid(health) {
       <img src="${escape(row.thumbnail || '/static/branch.svg')}" alt="">
       <h2>${name}</h2><p class="small">${escape(row.role || '')} ${escape(status)}</p>
       <p class="small"><span class="confidence-badge ${row.errors ? 'confidence-likely' : row.clips ? 'confidence-high' : 'confidence-review'}">${healthLabel}</span> &middot; ${row.clips || 0} visits</p>
+      ${cameraIndicators(live.telemetry?.[feed], health.demo)}
       <div class="dialog-actions"><button class="button secondary" data-browse="${name}">Visits</button>
       <button class="button primary" data-feed="${escape(feed)}" ${available ? '' : 'disabled'}>${active && feed === live.camera ? 'Watching' : health.demo ? 'Play demo' : 'Live view'}</button></div>
     </article>`;

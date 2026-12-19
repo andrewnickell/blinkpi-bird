@@ -22,6 +22,9 @@ class Store:
                 CREATE INDEX IF NOT EXISTS visits_seen ON visits(seen_at DESC);
                 CREATE TABLE IF NOT EXISTS imports (source TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS clip_labels (visit_id TEXT PRIMARY KEY REFERENCES visits(id), species TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS field_guide (
+                    species TEXT PRIMARY KEY, note TEXT NOT NULL, favorite INTEGER NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS audio_jobs (
                     visit_id TEXT PRIMARY KEY REFERENCES visits(id),
                     status TEXT NOT NULL DEFAULT 'queued', next_window INTEGER NOT NULL DEFAULT 0,

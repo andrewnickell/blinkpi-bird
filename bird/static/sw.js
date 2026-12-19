@@ -6,3 +6,18 @@ self.addEventListener('fetch', event => {
     {headers: {'Content-Type': 'text/html; charset=utf-8'}}
   )));
 });
+self.addEventListener('push', event => {
+  let data;
+  try { data = event.data?.json(); } catch { data = null; }
+  event.waitUntil(self.registration.showNotification(data?.title || 'blinkybird', {
+    body: data?.body || 'Open your backyard journal.',
+    icon: '/static/icon-192.png',
+    tag: data?.visit || 'blinkybird-test',
+    data: {visit: data?.visit}
+  }));
+});
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const id = event.notification.data?.visit;
+  event.waitUntil(self.clients.openWindow(/^[0-9a-f]{64}$/.test(id) ? '/#sighting-' + id : '/'));
+});

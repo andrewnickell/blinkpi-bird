@@ -1,0 +1,28 @@
+body[data-role=login] { min-height:100dvh; display:grid; place-items:center; padding:18px; }
+#family-login { margin:0; width:min(400px,100%); background:var(--surface); padding:clamp(20px,5vw,32px); }
+#family-login .brand { padding:0; margin-bottom:24px; }
+#family-login h1 { font-size:34px; }
+#family-login button { width:100%; margin-top:8px; }
+#family-edit { width:min(440px,calc(100% - 24px)); }
+#family-edit label { display:block; margin-top:18px; }
+#family-login input,#family-edit input { display:block; width:100%; font-size:16px; }
+#family-access code { overflow-wrap:anywhere; }
+#family-identity,#family-viewers > div { display:flex; gap:8px; align-items:center; font-size:13px; border-top:1px solid var(--line); }
+#family-identity { color:var(--secondary); font-size:12px; justify-content:space-between; }
+#family-viewers strong { margin-right:auto; overflow-wrap:anywhere; }
+#family-viewers button { flex-shrink:0; }
+#family-viewers { margin-bottom:12px; }
+body[data-role=viewer] :is([data-owner-only], [data-page=settings], [data-goto=settings], #setup-banner, .upload-label, .demo-actions,
+  #update-banner, #live-camera-controls, #start-live, #stop-live, #live-note, #discover-dashboard, [data-feed],
+  #toggle-favorite, #quick-review, #retry-clip, #retry-audio, #correction-form) { display:none !important; }
+body[data-role=viewer] .recording-bottom { grid-template-columns:1fr; }
+body[data-role=viewer] .live-panel:not(.watching) { display:none; }
+body[data-role=viewer] .watch-layout:not(:has(.watching)) { grid-template-columns:1fr; }
+@media (max-width:850px) {
+  body:is([data-role=owner],[data-role=viewer]) .rail { flex-wrap:wrap; }
+  #family-identity { width:100%; margin:6px 8px 0; }
+}
+@media (max-width:420px) {
+  #family-viewers > div { flex-wrap:wrap; }
+  #family-viewers strong { width:100%; margin-top:12px; }
+}

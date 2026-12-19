@@ -22,13 +22,14 @@ class LiveView:
         self.last_start = 0
         self.camera = ""
         self.cameras = []
+        self.telemetry = {}
         self.camera_lock = asyncio.Lock()
 
     def status(self):
         return {"state": self.state, "error": self.error, "camera": self.camera,
                 "default_camera": self.settings.config.live_camera, "cameras": self.cameras,
                 "configured": self.settings.resolve(self.settings.config.blink_auth_path).exists(),
-                "has_frame": self.frame is not None}
+                "telemetry": self.telemetry, "has_frame": self.frame is not None}
 
     def start(self, camera=""):
         if self.camera_lock.locked():
@@ -65,6 +66,18 @@ class LiveView:
             blink.auth = Auth(json.loads(auth_path.read_text(encoding="utf-8")), no_prompt=True)
             await blink.start()
             self.cameras = sorted(blink.cameras, key=str.casefold)
+            self.telemetry = {}
+            for name, device in blink.cameras.items():
+                try:
+                    battery = getattr(device, "battery", None)
+                    online = getattr(device, "online", None) if getattr(device, "status", None) is not None else None
+                    self.telemetry[name] = {
+                        "battery": str(battery)[:24] if battery is not None else None,
+                        "online": online if isinstance(online, bool) else None,
+                        "checked": int(time.time()),
+                    }
+                except (AttributeError, KeyError, ValueError, TypeError):
+                    log.debug("Camera telemetry unavailable")
             yield blink
 
     async def discover(self):

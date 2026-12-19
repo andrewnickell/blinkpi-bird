@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -30,6 +30,11 @@ from . import tailscale
 from .insights import insights
 from .setup import system_health
 from .backups import BackupManager
+from .family import register_family
+from .schedule import ScheduledBackups
+from .journal import install_journal
+from .guide import install_guide
+from .push import PushService
 
 
 class CameraProfile(BaseModel):
@@ -139,6 +144,9 @@ def create_app(root=None, start_worker=True):
     def active_store():
         return demo.store if settings.config.demo_mode else store
 
+    schedule = ScheduledBackups(settings, store, pipeline)
+    push = PushService(settings, store, library, regional)
+
     @asynccontextmanager
     async def lifespan(app):
         if settings.config.demo_mode:
@@ -146,17 +154,29 @@ def create_app(root=None, start_worker=True):
         if start_worker:
             pipeline.start()
             updates.start()
+            schedule.worker.start()
+            push.start()
         yield
+        schedule.stop.set()
+        push.close()
         await live.stop()
         pipeline.close()
         updates.close()
 
     app = FastAPI(title="blinkybird", lifespan=lifespan)
+    register_family(app, settings.data)
+    schedule.register(app)
+    push.register(app)
+    install_guide(app, active_store, library)
+    install_journal(app, library, settings, demo)
     app.state.settings, app.state.store, app.state.pipeline, app.state.live = settings, store, pipeline, live
     app.state.demo, app.state.updates = demo, updates
 
     @app.middleware("http")
     async def local_mutations(request: Request, call_next):
+        denied = await app.state.family.guard(request)
+        if denied is not None:
+            return denied
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             origin = request.headers.get("origin")
             if request.headers.get("x-bird-client") != "journal" or (origin and origin != str(request.base_url).rstrip("/")):
@@ -164,13 +184,15 @@ def create_app(root=None, start_worker=True):
             if pipeline.maintenance.is_set() and request.url.path != '/api/backups/restore':
                 return Response('Journal maintenance is in progress. Please retry shortly.', status_code=409)
         response = await call_next(request)
+        if not request.scope["path"].startswith("/static/"):
+            response.headers["Cache-Control"] = "private, no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
         return response
 
     @app.get("/api/status")
-    def status():
+    def status(request: Request):
         cfg = settings.config
         counts = active_store().rows("SELECT status,COUNT(*) AS count FROM visits GROUP BY status")
         model_ok = settings.resolve(cfg.model_path).exists() and settings.resolve(cfg.labels_path).exists()
@@ -185,7 +207,7 @@ def create_app(root=None, start_worker=True):
                 "capture": pipeline.capture.status(), "import_error": pipeline.import_error,
                 "audio": (pipeline.demo_audio if cfg.demo_mode else pipeline.audio).status(),
                 "demo_mode": cfg.demo_mode, "live": demo.live_status() if cfg.demo_mode else live.status(),
-                "inbox": str(settings.data / "inbox")}
+                "inbox": "" if request.state.role == "viewer" else str(settings.data / "inbox")}
 
     @app.get("/api/tailscale")
     def remote_access(request: Request):
@@ -340,7 +362,7 @@ def create_app(root=None, start_worker=True):
         return {'visits': decorate(library().query(limit=200, camera=camera)['visits'])}
 
     @app.get('/api/library')
-    def search_library(search: str = Query(default='', max_length=160), modality: str = Query(default='all', pattern='^(all|video|audio|both|wildlife)$'),
+    def search_library(grouped: bool = False, search: str = Query(default='', max_length=160), modality: str = Query(default='all', pattern='^(all|video|audio|both|wildlife)$'),
                        species: str = Query(default='', max_length=160), camera: str = Query(default='', max_length=100),
                        date_from: str = '', date_to: str = '', offset_minutes: int = Query(default=0, ge=-840, le=840),
                        review: bool = False, favorite: bool = False, sort: str = Query(default='newest', pattern='^(newest|oldest|confidence)$'),
@@ -348,7 +370,7 @@ def create_app(root=None, start_worker=True):
         try:
             result = library().query(search=search, modality=modality, species=species, camera=camera,
                 date_from=date_from, date_to=date_to, offset_minutes=offset_minutes, review=review, favorite=favorite,
-                sort=sort, limit=limit, offset=offset)
+                sort=sort, limit=limit, offset=offset, grouped=grouped)
             decorate(result['visits'])
             return result
         except ValueError as exc:
@@ -625,8 +647,9 @@ def create_app(root=None, start_worker=True):
     static = Path(__file__).parent / "static"
 
     @app.get("/")
-    def index():
-        return FileResponse(static / "index.html")
+    def index(request: Request):
+        page = (static / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(page.replace("<body>", f'<body data-role="{request.state.role}">', 1))
 
     @app.get("/sw.js")
     def service_worker():

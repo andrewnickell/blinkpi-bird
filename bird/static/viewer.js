@@ -51,7 +51,8 @@ let playlist = [], startTouch, ownsScreen = false;
 function prepareViewer(visit) {
   if (!viewer.open || !playlist.includes(visit.id)) {
     const lists = state.page === 'recap' ? [state.recap.highlights || [], state.visits] : [state.library.visits, state.visits];
-    playlist = (lists.find(list => list.some(v => v.id === visit.id)) || [visit]).map(v => v.id);
+    const group = state.page === 'journal' && state.library.visits.find(v => v.id === visit.id)?.recordings;
+    playlist = group?.length > 1 ? [...group].reverse() : (lists.find(list => list.some(v => v.id === visit.id)) || [visit]).map(v => v.id);
   }
   const index = playlist.indexOf(visit.id);
   $('#recording-count').textContent = `Recording ${index + 1} of ${playlist.length}`;

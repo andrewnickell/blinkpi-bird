@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f8f7f1">
+  <title>Sign in · blinkybird</title>
+  <link rel="icon" href="/static/bird.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/journal.css">
+  <link rel="stylesheet" href="/static/viewer.css">
+  <link rel="stylesheet" href="/static/family.css">
+  <script src="/static/appearance.js"></script>
+  <script src="/static/family.js" defer></script>
+</head>
+<body data-role="login">
+  <form id="family-login" class="settings-card">
+    <div class="brand"><img src="/static/bird.svg" alt="" width="44" height="44"><span>blinkybird</span></div>
+    <h1>Welcome back</h1>
+    <p>Sign in to your backyard journal.</p>
+    <label>Username<input name="username" autocomplete="username" autocapitalize="none" required maxlength="32"></label>
+    <label>Passphrase<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+    <button type="submit" class="button primary">Sign in</button>
+    <p role="alert" class="error-text"></p>
+  </form>
+</body>
+</html>

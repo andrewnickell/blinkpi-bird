@@ -38,12 +38,14 @@ TABLES = {
     'audio_jobs': ('visit_id', 'status', 'next_window', 'duration', 'analyzed_seconds', 'detections',
                    'error', 'model', 'updated_at', 'evidence'),
     'clip_labels': ('visit_id', 'species'),
+    'field_guide': ('species', 'note', 'favorite'),
     'imports': ('source',),
 }
 REQUIRED = {
     'visits': {'id', 'source', 'camera', 'seen_at', 'imported_at', 'status', 'predictions'},
     'audio_jobs': {'visit_id', 'status', 'detections'},
     'clip_labels': {'visit_id', 'species'},
+    'field_guide': {'species', 'note', 'favorite'},
     'imports': {'source'},
 }
 SAFE_SETTINGS = {
@@ -291,6 +293,10 @@ class BackupManager:
 
     def _validate_row(self, table, row):
         data = dict(row)
+        if table == 'field_guide':
+            if (not isinstance(data.get('species'), str) or not 1 <= len(data['species']) <= 720
+                    or not isinstance(data.get('note'), str) or len(data['note']) > 4000):
+                raise BackupError('Invalid field guide entry')
         for key in REQUIRED[table]:
             if key in data and data[key] is None:
                 raise BackupError('Backup contains a missing required journal value')
@@ -421,13 +427,14 @@ class BackupManager:
             needed = sum(info.file_size for info in archive.infolist() if info.filename.startswith(('clips/', 'thumbs/', 'receipts/')))
             if shutil.disk_usage(self.media_root).free < needed + 32 * CHUNK:
                 raise BackupError('Not enough free disk space to restore this backup')
-            counts = {'visits': 0, 'audio_jobs': 0, 'clip_labels': 0, 'media_restored': 0, 'media_kept': 0, 'media_conflicts': 0}
+            counts = {'visits': 0, 'audio_jobs': 0, 'clip_labels': 0, 'field_guide': 0, 'media_restored': 0, 'media_kept': 0, 'media_conflicts': 0}
             # Validate all content before the transaction or media publication begins.
             with self.store.connect() as target:
                 target.execute('BEGIN IMMEDIATE')
                 target.execute('CREATE TEMP TABLE restore_new_visits(id TEXT PRIMARY KEY)')
-                target_columns = {table: {row['name'] for row in target.execute(f'PRAGMA table_info("{table}")')} for table in ('visits', 'audio_jobs', 'clip_labels')}
-                for table in ('visits', 'audio_jobs', 'clip_labels'):
+                restore_tables = ('visits', 'audio_jobs', 'clip_labels', 'field_guide')
+                target_columns = {table: {row['name'] for row in target.execute(f'PRAGMA table_info("{table}")')} for table in restore_tables}
+                for table in restore_tables:
                     if table not in schema:
                         continue
                     columns = [column for column in schema[table] if column in target_columns[table]]
@@ -435,7 +442,7 @@ class BackupManager:
                     placeholders = ','.join('?' for _ in columns)
                     for row in source.execute(f'SELECT {fields} FROM "{table}" NOT INDEXED'):
                         values = self._validate_row(table, row)
-                        if table != 'visits' and not target.execute('SELECT 1 FROM visits WHERE id=?', (values['visit_id'],)).fetchone():
+                        if table in {'audio_jobs', 'clip_labels'} and not target.execute('SELECT 1 FROM visits WHERE id=?', (values['visit_id'],)).fetchone():
                             continue
                         # Labels have precedence over visits.correction. Only restore them
                         # for newly merged visits, preserving every existing naming choice.

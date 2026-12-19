@@ -34,6 +34,22 @@ Under Settings, **Journal backups** exports a ZIP containing the database, manua
 - **Install on your phone** by opening the private HTTPS journal in a browser, then choosing Install app or Add to Home Screen. On iPhone, use Safari's Share menu. The Pi must be reachable to view visits. The app does not cache recordings for offline use.
 - **Optional wildlife detection** uses a second local model only when the bird model has no accepted visual match. Run `python scripts/download_wildlife_model.py` in the project environment, then enable it under **Settings → Identification**. Choose **Other wildlife** in the evidence filter. See [model details and limitations](THIRD_PARTY.md).
 
+## Every morning, and every visitor
+
+- **Morning briefing and On this day.** The top of the journal greets you and summarizes today's visits, the busiest species and any first sightings. After you have been away for more than two hours it counts since your last visit (this is remembered by the browser, not the Pi). Sightings from earlier years on today's date appear as **On this day**. Both follow the camera picker.
+- **Backyard field guide.** Open **Species collection → Browse the field guide** to read about 30 common feeder birds before they visit: how to recognize them, food and feeder tips, a source link, and an illustration. Birds you record also show your best photo, matching calls, a month-by-month activity chart and your own notes. Star a bird to add it to your watchlist. The guide is stored on the Pi (`bird/static/field-guide.json`) and opens reference websites only when you click them. Only recorded encounters count toward your life list.
+- **Group repeat visits** (checkbox above the visitor book) combines back-to-back recordings of the same bird on one camera, up to two minutes apart. Open one to play them in order.
+- **Recording timeline.** When BirdNET heard a bird, marks under the video show when. Select a mark to jump there.
+- **Hover previews** (mouse only) play a silent clip when you rest the pointer on a card. They pause during live view. **Picture in picture** keeps the live feed floating while you browse (browser support varies); double-click a recording to pop it out too.
+- **Photo frame** shows a slideshow of favorite photos (or recent photos, if you have none), and asks the screen to stay awake. **Kiosk mode** hides navigation and enlarges text for a spare tablet or TV; it is remembered by that browser. Press `?` for keyboard shortcuts and `/` to search.
+- **A year in the garden** (Recap) downloads a printable PDF of your birds, busiest months and favorite photos for the selected cameras.
+- **Camera battery and connection** appear on the Cameras page after Blink reports them (for example after the camera list is loaded). The demo shows a placeholder.
+
+## Family, alerts and automatic backups
+
+- **Family access** lets other people view the journal without changing anything; see [FAMILY.md](FAMILY.md). **Background bird alerts** send notifications with the journal closed; see [WEB_PUSH.md](WEB_PUSH.md).
+- **Scheduled backups** write rotating ZIPs to a drive you attach to the Pi. The web page cannot choose a folder, so set it up once on the Pi: mount the drive, create an empty file named `.blinkybird` in the folder you want to use, and save that folder's absolute path as the only line of `data/backup-target.txt` (for example `/media/pi/backup`). Then enable the schedule under **Settings → Storage**, choosing the hour, how many days apart, how many copies to keep, and whether to include videos. Only copies made by the schedule are ever rotated out. If the drive is missing the run is skipped and retried an hour later.
+
 ## Explore without a camera
 
 Choose **Try demo mode** in the empty journal, or **Enter demo mode** under Settings. You can also start with `blinkybird serve --demo`.
@@ -216,7 +232,7 @@ Open `http://127.0.0.1:8088`. Without model/runtime, clips still import and play
 
 ```bash
 python -m pytest -q
-node --check bird/static/app.js
+for script in bird/static/*.js; do node --check "$script"; done
 # Optional isolated browser check:
 python -m pip install playwright
 python -m playwright install chromium
@@ -239,7 +255,7 @@ The Pi service normally listens on all interfaces, including the LAN. To keep bl
 
 Back up `data/clips`, `data/thumbs`, `data/birds.sqlite3`, `data/capture/receipts`, and `config.local.json`. `data/capture/usb.img` is the camera’s temporary USB buffer, not the archive. No journal archive deletion is enabled: monitor disk space. The visitor book shows the newest 200 clips; totals and the species collection include all stored visits.
 
-The server defaults to loopback. `--host 0.0.0.0` exposes it to the LAN. This first version has no user login: use a trusted private network and do not port-forward. Mutation requests require `X-Bird-Client: journal` and browser requests must be same-origin; these are cross-site request protections, not authentication.
+The server defaults to loopback. `--host 0.0.0.0` exposes it to the LAN. Accounts are optional and off until you create an owner (see [FAMILY.md](FAMILY.md)); without them, anyone who can reach the port has full access, so use a trusted private network and do not port-forward. Mutation requests require `X-Bird-Client: journal` and browser requests must be same-origin; these are cross-site request protections, not authentication.
 
 See [THIRD_PARTY.md](THIRD_PARTY.md) for model provenance and component licenses.
 

@@ -250,7 +250,7 @@ class Library:
                 "highlights": self._hydrate(list(picks.values()))}
 
     def query(self, search="", modality="all", species="", camera="", date_from="", date_to="", offset_minutes=0,
-              review=False, favorite=False, sort="newest", limit=60, offset=0):
+              review=False, favorite=False, sort="newest", limit=60, offset=0, grouped=False):
         if modality not in {"all", "audio", "video", "both", "wildlife"}:
             raise ValueError("Modality must be all, audio, video, both, or wildlife")
         if sort not in {"newest", "oldest", "confidence", "species"}:
@@ -262,7 +262,20 @@ class Library:
         search, species = search.strip().casefold(), species.strip().casefold()
         species_key = _name_key(species)
         rows = []
+        members, previous = {}, {}
         for row in self._index:
+            # Determine the run before filtering, so intervening species still end it.
+            if grouped:
+                key = _name_key(row["display_species"])
+                stamp = row["timestamp"]
+                last = previous.get(row["camera"])
+                group = row["id"]
+                if stamp and (row["wildlife"] or row["observations"]) and not row["needs_review"]:
+                    if last and key == last[0] and (stamp - last[1]).total_seconds() <= 120:
+                        group = last[2]
+                    previous[row["camera"]] = (key, stamp, group)
+                else:
+                    previous.pop(row["camera"], None)
             names = [item["name"] for item in row["observations"]]
             if row["wildlife"]:
                 names.append(row["display_species"])
@@ -282,7 +295,16 @@ class Library:
                 continue
             if (start and (not row["timestamp"] or row["timestamp"] < start)) or (end and (not row["timestamp"] or row["timestamp"] >= end)):
                 continue
-            rows.append(row)
+            if grouped:
+                members.setdefault(group, []).append(row)
+            else:
+                rows.append(row)
+        if grouped:
+            runs = {}
+            for clips in members.values():
+                lead = clips[0] if sort == "oldest" else max(clips, key=lambda r: r["score"]) if sort == "confidence" else clips[-1]
+                rows.append(lead)
+                runs[lead["id"]] = [v["id"] for v in clips]
         moment = lambda row: row["timestamp"] or datetime.min.replace(tzinfo=timezone.utc)
         if sort == "species":
             rows.sort(key=lambda row: (row["display_species"].casefold(), moment(row), row["id"]))
@@ -297,7 +319,11 @@ class Library:
                 if key not in facet_names or ("(" in item["name"] and "(" not in facet_names[key]):
                     facet_names[key] = item["name"]
         species_names = sorted(facet_names.values(), key=lambda name: _name_key(name))
-        return {"visits": self._hydrate(rows[offset:offset+limit]), "total": len(rows), "limit": limit, "offset": offset,
+        visits = self._hydrate(rows[offset:offset+limit])
+        if grouped:
+            for visit in visits:
+                visit["recordings"] = runs[visit["id"]]
+        return {"visits": visits, "total": len(rows), "limit": limit, "offset": offset,
                 "has_more": offset + limit < len(rows), "facets": {"species": species_names, "cameras": sorted({row["camera"] for row in self._index}, key=str.casefold)},
                 "modality_help": "Video means camera/image clips; audio means a sound detection or reference recording. A clip may match both."}
 

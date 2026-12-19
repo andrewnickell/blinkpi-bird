@@ -116,3 +116,29 @@ def test_discoveries_follow_corroboration_and_cache_invalidates_on_correction(st
 def test_invalid_filters_are_rejected(store, values):
     with pytest.raises(ValueError):
         Library(store).query(**values)
+
+
+def test_grouped_runs_follow_camera_species_and_two_minute_gaps(store):
+    def at(seconds):
+        return f'2026-12-17T12:{seconds // 60:02d}:{seconds % 60:02d}+00:00'
+    first = visit(store, 1, 'Blue Jay', when=at(0))
+    second = visit(store, 2, 'Blue Jay', when=at(60), score=.99)
+    visit(store, 3, 'Blue Jay', when=at(60), camera='Garden')       # other camera never joins the run
+    visit(store, 4, 'Northern Cardinal', when=at(100))               # an intervening species ends it
+    late = visit(store, 5, 'Blue Jay', when=at(150))
+    far = visit(store, 6, 'Blue Jay', when=at(400))                  # more than 120 s after the last one
+    library = Library(store)
+    result = library.query(grouped=True, sort='oldest', camera='Feeder')
+    leads = {v['id']: v['recordings'] for v in result['visits']}
+    assert leads[first] == [first, second]
+    assert leads[late] == [late] and leads[far] == [far]
+    assert result['total'] == 4 and len(leads) == 4
+    newest = {v['id']: v['recordings'] for v in library.query(grouped=True, camera='Feeder')['visits']}
+    assert second in newest and newest[second] == [first, second]
+    best = {v['id'] for v in library.query(grouped=True, sort='confidence', camera='Feeder')['visits']}
+    assert second in best and first not in best
+    assert len(library.query(grouped=False, camera='Feeder')['visits']) == 5
+    assert all('recordings' not in v for v in library.query(grouped=False)['visits'])
+    # Filtering never hides the intervening species that ended a run.
+    only_jays = {v['id']: v['recordings'] for v in library.query(grouped=True, species='Blue Jay', camera='Feeder')['visits']}
+    assert late in only_jays and only_jays[late] == [late]

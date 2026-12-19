@@ -1,0 +1,5 @@
+#push-settings .checkbox-row { margin: 0; align-items: center; }
+#push-settings .checkbox-row small { display: block; }
+#push-settings #push-status { color: var(--pine); }
+#push-settings .dialog-actions { margin: 16px 0 0; }
+#push-settings .form-row { gap: 12px; }

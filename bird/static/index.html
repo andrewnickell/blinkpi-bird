@@ -13,7 +13,16 @@
   <link rel="stylesheet" href="/static/insights.css">
   <link rel="stylesheet" href="/static/setup.css">
   <link rel="stylesheet" href="/static/viewer.css">
+  <link rel="stylesheet" href="/static/family.css">
+  <link rel="stylesheet" href="/static/guide.css">
+  <link rel="stylesheet" href="/static/push.css">
+  <link rel="stylesheet" href="/static/extras.css">
+  <script src="/static/family.js" defer></script>
   <script src="/static/app.js" defer></script>
+  <script src="/static/guide.js" defer></script>
+  <script src="/static/push.js" defer></script>
+  <script src="/static/schedule.js" defer></script>
+  <script src="/static/extras.js" defer></script>
   <script src="/static/insights.js" defer></script>
   <script src="/static/setup.js" defer></script>
   <script src="/static/viewer.js" defer></script>
@@ -49,6 +58,13 @@
     <div id="update-banner" class="mode-banner" hidden><div><strong>An update is ready</strong><span>Review the changes and choose when to install.</span></div><button id="review-update-banner" class="button secondary">Review update</button></div>
     <section id="journal" class="page">
       <div id="setup-banner" class="notice" hidden><div><strong>Make yourself at home.</strong><span id="setup-message">Set up built-in capture or import your first feeder clip.</span></div><div class="welcome-actions"><button id="try-demo" class="button secondary">Try demo mode</button><button id="setup-start" class="text-button">Start setup ↗</button></div></div>
+      <div class="journal-tools">
+        <div id="briefing" aria-live="polite"></div>
+        <div class="view-tools"><button class="text-button" id="start-frame">Photo frame</button>
+        <button class="text-button" id="kiosk" aria-pressed="false">Kiosk mode</button>
+        <button class="text-button" id="shortcuts" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</button></div>
+      </div>
+      <div id="memories" hidden></div>
       <div class="overview"><div><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19l5-7 3-6a4 4 0 0 1 7 0l3 2-3 1c0 7-5 10-10 9z M10 18v3m4-4v4 M15 6h.1 M8 14l5-3"/></svg><strong id="stat-today">0</strong><span>visits today</span></div><div><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L16 8M7 17Q1 6 21 3Q21 20 7 17M11 13h6"/></svg><strong id="stat-species">0</strong><span>species seen</span></div><div><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4q3-2 7 0t7 0v10q-3 2-7 0t-7 0"/></svg><strong id="stat-review">0</strong><span>to review</span></div><p>Every visitor<br>has a story.</p></div>
       <div id="discovery-banner" class="notice" hidden><div><strong>New to your backyard</strong><span id="discovery-message"></span></div><button id="view-discoveries" class="text-button">See the daily recap ↗</button></div>
       <div class="watch-layout">
@@ -56,9 +72,9 @@
         <aside class="live-panel"><div class="section-label"><h2>Feeder view</h2><span class="pill" id="live-badge">ON DEMAND</span></div><div class="live-window" id="live-window"><img src="/static/branch.svg" alt="An illustrated bird perched on a branch" class="branch-art"></div><p id="live-description">Start a short live session through Blink. Your bird journal keeps collecting clips separately.</p><div id="live-camera-controls" class="live-camera-controls" hidden>
           <label>Live camera<select id="live-camera"></select></label>
           <button id="refresh-cameras" type="button" class="text-button">Load Blink cameras</button>
-        </div><div class="live-actions"><button id="start-live" class="button secondary">Open live view ↗</button><button id="stop-live" class="button secondary" hidden>Stop watching</button></div><small id="live-note">Requires Blink sign-in and internet. Sessions last up to 90 seconds.</small></aside>
+        </div><div class="live-actions"><button id="pip" class="button secondary" hidden>Picture in picture</button><button id="start-live" class="button secondary">Open live view ↗</button><button id="stop-live" class="button secondary" hidden>Stop watching</button></div><small id="live-note">Requires Blink sign-in and internet. Sessions last up to 90 seconds.</small></aside>
       </div>
-      <section class="visits-section"><div class="section-label"><h2>Visitor book <span id="visit-count" class="count">0</span></h2><label class="button primary upload-label"><span>＋</span> Import a clip<input id="upload" type="file" accept="video/mp4,.mp4" hidden></label><input id="search" type="search" placeholder="Find a species or camera…" aria-label="Search visits"></div><div class="filters" role="group" aria-label="Filter visits"><button class="filter active" data-filter="all">All visits</button><button class="filter" data-filter="today">Today</button><button class="filter" data-filter="review">Needs review</button></div><details id="advanced-filters" class="advanced-filters">
+      <section class="visits-section"><div class="section-label"><h2>Visitor book <span id="visit-count" class="count">0</span></h2><label class="button primary upload-label"><span>＋</span> Import a clip<input id="upload" type="file" accept="video/mp4,.mp4" hidden></label><input id="search" type="search" placeholder="Find a species or camera…" aria-label="Search visits"></div><div class="filters" role="group" aria-label="Filter visits"><button class="filter active" data-filter="all">All visits</button><button class="filter" data-filter="today">Today</button><button class="filter" data-filter="review">Needs review</button></div><label class="group-runs"><input type="checkbox" id="group-runs"> Group repeat visits</label><details id="advanced-filters" class="advanced-filters">
         <summary>Filters <span id="active-filter-count" class="count" hidden></span></summary>
         <div class="library-controls" aria-label="Library search filters"><label>Evidence<select id="filter-modality"><option value="all">All clips</option><option value="video">Video / seen</option><option value="audio">Audio / heard</option><option value="both">Seen and heard</option><option value="wildlife">Other wildlife</option></select></label><label>Bird type<input id="filter-species" list="filter-bird-options" placeholder="Any species"><datalist id="filter-bird-options"></datalist></label><label>Seen from<input id="filter-from" type="date"></label><label>Seen through<input id="filter-to" type="date"></label><label>Sort by<select id="filter-sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="confidence">Highest confidence</option></select></label><label class="checkbox-row favorites-filter"><input id="filter-favorites" type="checkbox"><span>Favorites only</span></label><button id="reset-filters" class="text-button">Clear filters</button></div></details><div class="confidence-key" aria-label="Identification confidence key"><span><i class="confidence-dot" aria-hidden="true"></i>High: 90%+</span><span class="key-likely"><i class="confidence-dot" aria-hidden="true"></i>Likely: above your threshold</span><span class="key-review"><i class="confidence-dot" aria-hidden="true"></i>Needs review</span><span class="key-manual"><i class="confidence-dot" aria-hidden="true"></i>Identified by you</span></div><div id="visits" class="visit-grid" aria-live="polite"><p class="muted">Opening your visitor book…</p></div><div class="library-pagination"><button id="previous-page" class="button secondary">Previous</button><span id="page-info" class="small muted"></span><button id="next-page" class="button secondary">Next</button></div><p id="library-note" class="muted small"></p></section>
     </section>
@@ -66,7 +82,10 @@
     <section id="recap" class="page" hidden><div class="page-heading"><div><p class="eyebrow">A DAY IN YOUR PATCH OF WILD</p><h1>The little things, remembered.</h1><p class="intro">Your birds, best moments, and first discoveries.</p></div><label class="recap-date-label">Day to revisit<input id="recap-date" type="date" aria-label="Recap date"></label></div><details id="calendar"><summary>Browse sightings by date</summary>
       <div class="month-heading"><button id="prev-month" class="icon-button" aria-label="Previous month">&lsaquo;</button><strong id="month-name" aria-live="polite"></strong><button id="next-month" class="icon-button" aria-label="Next month">&rsaquo;</button></div>
       <div id="days"></div><p class="small muted">Dots mark days with visits from the selected cameras.</p>
-    </details><div id="recap-overview" class="overview"></div><section class="recap-section"><div class="section-label"><h2>First discoveries</h2></div><div id="recap-discoveries" class="discovery-list"></div></section><section class="recap-section"><div class="section-label"><h2>Moments worth another look</h2></div><div id="recap-highlights" class="visit-grid"></div></section><section class="recap-section"><div class="section-label"><h2>The day’s bird list</h2></div><div id="recap-species" class="recap-species"></div></section><div id="weekly-insights"></div></section>
+    </details><div id="recap-overview" class="overview"></div><section class="recap-section"><div class="section-label"><h2>First discoveries</h2></div><div id="recap-discoveries" class="discovery-list"></div></section><section class="recap-section"><div class="section-label"><h2>Moments worth another look</h2></div><div id="recap-highlights" class="visit-grid"></div></section><section class="recap-section"><div class="section-label"><h2>The day’s bird list</h2></div><div id="recap-species" class="recap-species"></div></section><div id="weekly-insights"></div>
+      <section class="annual-box settings-card"><h2>A year in the garden</h2><p class="small muted">A printable PDF of your birds, busiest months and favorite photos for the selected cameras.</p>
+      <label>Year <input type="number" id="annual-year" min="1900" max="9999"></label>
+      <button class="button secondary" id="annual-download">Download annual PDF</button></section></section>
     <section id="cameras" class="page" hidden>
       <div class="page-heading"><h1>Cameras</h1><button type="button" id="discover-dashboard" class="button secondary">Load Blink cameras</button></div>
       <p id="camera-summary" class="muted"></p>
@@ -136,6 +155,17 @@
       <section class="settings-card audio-card"><div><p class="eyebrow">HEARD IN YOUR FEEDER CLIPS</p><h2>A second way to recognize a visitor</h2><p id="audio-status" class="muted small">Clip audio identification is off.</p><p id="audio-resources" class="small muted"></p><p class="small muted">BirdNET runs locally, one three-second window at a time. Video jobs and live view take priority. No microphone or continuous listening.</p><p class="small muted" id="audio-setup" hidden>Download the optional model on the Pi: <code>python scripts/download_audio_model.py</code>, then enable audio below.</p></div><button type="button" id="queue-audio" class="button secondary">Analyze existing clips</button></section>
         </div>
         <div data-panel="storage" hidden>
+          <section class="settings-card" id="backup-schedule" data-owner-only>
+            <h2>Automatic backups</h2>
+            <p class="small muted">Use a mounted drive or NAS. Save its folder path in data/backup-target.txt on the Pi and create an empty .blinkybird marker file in that folder. Demo visits are excluded.</p>
+            <label class="checkbox-row"><input type="checkbox" id="schedule-enabled">Back up the real journal</label>
+            <div class="form-row"><label>Frequency<select id="schedule-interval"><option value="1">Daily</option><option value="7">Weekly</option></select></label>
+              <label>Pi time<select id="schedule-hour"></select></label><label>Copies to keep<select id="schedule-keep"></select></label></div>
+            <label class="checkbox-row"><input type="checkbox" id="schedule-media">Include videos and photos</label>
+            <p class="small muted">After each successful backup, older scheduled copies beyond this limit are removed.</p>
+            <button type="button" id="schedule-save" class="button secondary">Save schedule</button>
+            <p class="small" role="status" id="schedule-status"></p>
+          </section>
           <div class="settings-card">
 
         <fieldset class="camera-settings"><legend>Video storage budget</legend>
@@ -151,6 +181,7 @@
       <section class="settings-card backup-card"><p class="eyebrow">KEEP THE MEMORIES</p><h2>Journal backups</h2><p class="muted small" id="backup-scope">Back up the journal currently open, including names, favorites, and optionally clips.</p><div class="backup-controls"><label class="checkbox-row"><input id="backup-media" type="checkbox" checked><span>Include videos and previews</span></label><button type="button" id="create-backup" class="button primary">Create backup</button><label class="button secondary upload-label">Restore a backup<input id="restore-file" type="file" accept=".zip,application/zip" hidden></label></div><p id="backup-status" class="small muted"></p><div id="backup-list"></div><p class="small muted">Restore adds missing visits and media. Existing names are preserved. Camera credentials and the USB buffer are excluded.</p></section>
         </div>
         <div data-panel="notifications" hidden>
+          <section id="push-settings" class="settings-card" data-owner-only></section>
       <section class="settings-card"><p class="eyebrow">A NEW VISITOR</p><h2>Discovery notifications</h2><p class="small muted">New species are highlighted in the journal and recap. Browser notifications are optional and work while this dashboard is open; repeated discoveries are grouped.</p><button type="button" id="notification-toggle" class="button secondary">Enable browser notifications</button><p id="notification-status" class="small muted"></p></section>
         </div>
         <div data-panel="system" hidden>
@@ -191,8 +222,35 @@
     </section>
     <footer>blinkybird <span>·</span> A closer look at the everyday wild.</footer>
   </main>
-  <dialog id="bird-profile"><div class="dialog-heading"><h2 id="bird-name"></h2><button class="icon-button" id="close-bird" aria-label="Close profile">&times;</button></div>
-    <div class="dialog-body"><p id="bird-history"></p><p id="bird-fact"></p><div class="visit-grid" id="bird-highlights"></div><div id="bird-calls"></div><button class="button primary" id="bird-visits">View all visits</button></div>
+  <dialog id="bird-profile" aria-labelledby="bird-name">
+    <div class="dialog-heading">
+      <span class="eyebrow">BACKYARD FIELD GUIDE</span>
+      <button class="text-button" id="guide-star" data-owner-only aria-pressed="false">Add to watchlist</button>
+      <button class="icon-button" id="close-bird" aria-label="Close profile">&times;</button>
+    </div>
+    <div class="dialog-body">
+      <div class="guide-cover">
+        <div id="guide-portrait"></div>
+        <div>
+          <h2 id="bird-name"></h2><p id="guide-latin"></p>
+          <p id="bird-history"></p><p class="small muted" id="guide-camera"></p>
+          <button class="button secondary" id="bird-visits">View all visits</button>
+        </div>
+      </div>
+      <div id="bird-fact"></div>
+      <div class="guide-details">
+        <section><h3>Seasonal activity</h3><p class="small muted" id="guide-peak"></p>
+          <div id="guide-season"></div>
+        </section>
+        <section><h3>Recorded calls</h3><div id="bird-calls"></div></section>
+      </div>
+      <div class="visit-grid" id="bird-highlights"></div>
+      <form id="guide-form" data-owner-only>
+        <label for="guide-note">My field notes</label>
+        <textarea id="guide-note" maxlength="4000" rows="3" placeholder="What did you notice at the feeder?"></textarea>
+        <div><span id="guide-message" class="small" role="status"></span><button id="guide-save" class="button primary" type="submit">Save notes</button></div>
+      </form>
+    </div>
   </dialog>
   <dialog id="visit-dialog" aria-labelledby="detail-title">
     <header class="viewer-tools">
@@ -212,6 +270,7 @@
           <button id="expand-visit" aria-label="Full screen" title="Full screen" aria-pressed="false"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button>
         </div>
         <p id="pruned-notice" class="small muted" hidden>Video removed to save storage. Saved identification evidence is below.</p>
+        <div id="sound-timeline" hidden></div>
         <div class="media-actions">
           <button id="toggle-favorite" class="button secondary" type="button" aria-pressed="false"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 3 12C-2 5 7-1 12 6c5-7 14-1 9 6Z"/></svg><span>Save to favorites</span></button>
           <button id="share-photo" class="button secondary"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/></svg>Download photo</button>
@@ -257,6 +316,16 @@
         </form>
       </div>
     </div>
+  </dialog>
+  <dialog id="frame-view" aria-label="Photo frame">
+    <img alt="" id="frame-image">
+    <div class="frame-caption"><h2 id="frame-species"></h2><p id="frame-date"></p></div>
+    <div class="frame-controls"><button id="frame-prev" aria-label="Previous photo">&larr;</button><button id="frame-toggle">Pause</button><button id="frame-next" aria-label="Next photo">&rarr;</button><button id="frame-close">Close</button></div>
+  </dialog>
+  <dialog id="keys-dialog"><div class="dialog-body"><button class="text-button" id="keys-close">Close</button>
+    <h2>Keyboard shortcuts</h2><p><kbd>/</kbd> Search the journal &nbsp; <kbd>?</kbd> Show shortcuts</p><p>While viewing a recording</p>
+    <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> Previous and next &nbsp; <kbd>Space</kbd> Play or pause</p>
+    <p><kbd>F</kbd> Favorite &nbsp; <kbd>E</kbd> Edit identification &nbsp; <kbd>D</kbd> Download photo</p><p><kbd>Esc</kbd> Close</p></div>
   </dialog>
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <dialog id="update-dialog"><div class="dialog-heading"><span class="eyebrow">YOUR FEEDER, YOUR TIMING</span><button id="close-update" class="icon-button" aria-label="Close update">×</button></div><div class="dialog-body"><h2>Install this update?</h2><p class="muted">The app will briefly stop, back up your journal database and settings, install the reviewed code and Python dependencies, then restart. Archived videos stay in place.</p><p class="small muted">USB helper or boot-service changes require rerunning the Pi installer separately.</p><p id="approved-target" class="small"></p><ul id="approved-commits" class="small"></ul><div class="dialog-actions"><button id="confirm-update" class="button primary">Install update & restart</button><button id="cancel-update" class="button secondary">Not now</button></div></div></dialog>

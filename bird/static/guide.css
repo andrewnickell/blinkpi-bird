@@ -1,0 +1,50 @@
+/* Backyard field guide: browsing before birds arrive, and each species' page. */
+.guide-index { margin:0 0 20px; }
+.guide-index details { border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); padding:4px 16px 16px; }
+.guide-index summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; color:var(--pine); }
+.guide-index input[type=search] { width:100%; margin:8px 0 14px; font-size:16px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); }
+#guide-watched { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; }
+#guide-watched strong { font-size:12px; letter-spacing:1.4px; text-transform:uppercase; color:var(--secondary); }
+#guide-catalog { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+#guide-catalog button { display:grid; gap:6px; padding:8px; text-align:left; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); }
+#guide-catalog button:hover { border-color:var(--moss); }
+#guide-catalog span { display:grid; font-weight:600; font-size:13px; line-height:1.3; }
+#guide-catalog em { font-weight:400; font-size:11px; color:var(--muted); }
+.guide-illustration { width:100%; height:auto; border-radius:8px; background:var(--surface); }
+
+.guide-cover { display:grid; grid-template-columns:minmax(0,260px) 1fr; gap:24px; align-items:start; margin:16px 0 8px; }
+#guide-portrait { border-radius:var(--radius); overflow:hidden; background:var(--surface); aspect-ratio:4/3; }
+#guide-portrait > button { display:block; width:100%; height:100%; padding:0; border:0; background:none; }
+#guide-portrait img, #guide-portrait svg { display:block; width:100%; height:100%; object-fit:cover; }
+.guide-cover h2 { font:32px/1.15 Georgia, serif; letter-spacing:-.6px; }
+#guide-latin { margin:2px 0 12px; font:italic 16px Georgia, serif; color:var(--secondary); }
+#bird-history { margin:0 0 4px; font-weight:600; }
+.guide-cover .button { margin-top:12px; }
+
+#bird-fact { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin:16px 0; padding:16px 20px; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
+#bird-fact h3 { margin:0 0 6px; font:600 12px/1.4 'Segoe UI', sans-serif; letter-spacing:1.4px; text-transform:uppercase; color:var(--secondary); }
+#bird-fact p { margin:0 0 8px; }
+#bird-fact a { font-size:13px; color:var(--pine); }
+
+.guide-details { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; margin:8px 0 16px; }
+.guide-details h3 { margin:8px 0; font-size:18px; }
+#guide-season { display:grid; grid-template-columns:repeat(12,1fr); gap:4px; align-items:end; height:120px; }
+#guide-season > div { display:grid; grid-template-rows:14px 1fr 16px; justify-items:center; height:100%; min-width:0; }
+#guide-season small { font-size:10px; color:var(--secondary); }
+#guide-season span { font-size:11px; color:var(--muted); }
+#guide-season meter { appearance:none; writing-mode:vertical-lr; direction:rtl; width:100%; max-width:18px; height:100%; border:0; background:none; }
+#guide-season meter::-webkit-meter-bar { background:var(--surface); border:0; border-radius:4px; }
+#guide-season meter::-webkit-meter-optimum-value { background:var(--pine); border-radius:4px; }
+#guide-season meter::-moz-meter-bar { background:var(--pine); border-radius:4px; }
+
+#guide-form { display:grid; gap:8px; margin-top:16px; padding-top:16px; border-top:1px solid var(--line); }
+#guide-form label { font-weight:600; }
+#guide-form textarea { width:100%; resize:vertical; padding:10px 12px; font:16px/1.5 'Segoe UI', sans-serif; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); }
+#guide-form > div { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+#guide-star[aria-pressed=true] { font-weight:600; }
+
+@media (max-width:650px) {
+  .guide-cover, #bird-fact, .guide-details { grid-template-columns:1fr; }
+  #guide-portrait { max-height:240px; }
+  .guide-cover h2 { font-size:26px; }
+}
